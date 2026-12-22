@@ -1,0 +1,6 @@
+.env
+dados
+*.pfx
+*.p12
+test
+demo

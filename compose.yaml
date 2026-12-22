@@ -1,0 +1,10 @@
+# Uma única instância: o controle contra declaração e envio em dobro depende disso.
+services:
+  contador:
+    build: .
+    env_file: .env
+    environment: { HOST: 0.0.0.0, PORTA: "8080", BANCO: /app/dados/contador.db, CERT_ESCRITORIO_ARQUIVO: /segredos/escritorio.pfx }
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["dados:/app/dados", "./segredos:/segredos:ro"]
+    restart: unless-stopped
+volumes: { dados: {} }

@@ -1,0 +1,13 @@
+{
+  "name": "contador-virtual",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plataforma de contabilidade automatizada: apuração, declaração, emissão e envio de guias.",
+  "type": "module",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/servidor.js",
+    "demo": "node demo/demo.js",
+    "test": "node --test test/*.test.js"
+  }
+}

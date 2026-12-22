@@ -1,0 +1,8 @@
+.env
+dados/
+*.db
+*.db-*
+*.pfx
+*.p12
+*.pem
+node_modules/
