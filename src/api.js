@@ -1,7 +1,7 @@
 // Regras de acesso e operações da API. Papéis: admin, contador, leitor (vê tudo, não altera) e cliente (só a própria empresa).
 import { ErroHttp, exigir } from './nucleo/erro.js';
 import { agoraISO, hoje, exigirComp, compAnterior, intervalo, somarMeses, ehComp } from './nucleo/datas.js';
-import { limparCnpj } from './nucleo/documento.js';
+import { limparCnpj, cnpjValido } from './nucleo/documento.js';
 import { soma } from './nucleo/dinheiro.js';
 import { ANEXOS as TODOS_ANEXOS, TRATAMENTOS as TRAT } from './fiscal/simples.js';
 import { obrigacoesDoMes } from './fiscal/agenda.js';
@@ -9,6 +9,7 @@ import { PRESUNCAO } from './fiscal/presumido.js';
 import { abrirPfx } from './integracoes/certificado.js';
 import { emailValido } from './integracoes/smtp.js';
 import { exigirXml, lerNfe, lerNfse, lerCancelamentoNfe, lerCancelamentoNfse } from './integracoes/xml.js';
+import { servicosEmitiveis } from './fiscal/servicos.js';
 import { sha, aleatorio } from './auth/google.js';
 
 // O Anexo V é resultado do Fator R, não escolha: o PGDAS-D só tem a atividade "sujeita ao Fator R".
@@ -20,7 +21,7 @@ const texto = (v, n, max = 200) => { exigir(typeof v === 'string' && v.trim() &&
 const b64 = (v, n) => { exigir(typeof v === 'string' && v.length < 8e6 && /^[A-Za-z0-9+/=\r\n]+$/.test(v), `${n} inválido`); return Buffer.from(v, 'base64'); };
 const FECHADOS = ['transmitindo', 'incerta', 'transmitida', 'concluida'];
 
-export function criarApi({ db, motor, contas, receita, status, emSegundoPlano = (p) => p.catch((e) => console.error('[processamento]', e)) }) {
+export function criarApi({ db, motor, contas, receita, status, consultar, emSegundoPlano = (p) => p.catch((e) => console.error('[processamento]', e)) }) {
   const { dados } = motor, rotas = [];
   const r = (metodo, caminho, papeis, f) => rotas.push({ metodo, re: new RegExp('^/api' + caminho.replace(/:(\w+)/g, '(?<$1>[\\w-]+)') + '$'), papeis, f });
   const cliente = (u, id) => { const c = dados.cliente(Number(id)); exigir(c && (u.papel !== 'cliente' || db.um('SELECT 1 FROM acessos_portal WHERE usuario_id = ? AND cliente_id = ?', u.id, c.id)), 'Cliente não encontrado', 404); return c; };
@@ -93,7 +94,7 @@ export function criarApi({ db, motor, contas, receita, status, emSegundoPlano = 
     db.tx(() => { db.rodar(`UPDATE clientes SET ${Object.keys(s).map((x) => x + ' = ?').join(', ')} WHERE id = ?`, ...Object.values(s), c.id); if (s.acesso_erro === null) motor.fechar(c, '', 'ACESSO'); db.auditar(u.email, 'alterar_cliente', c.id, b); });
     jaProcessar(c.id); return { ok: true };
   });
-  r('POST', '/clientes/:id/certificado', EQUIPE, ({ u, p, b }) => { const c = cliente(u, p.id), x = abrirPfx(b64(b.pfx, 'Certificado'), b.senha); motor.guardarCertificado(c.id, x, u.email); jaProcessar(c.id); return { titular: x.titular, valido_ate: x.validoAte }; });
+  r('POST', '/clientes/:id/certificado', [...EQUIPE, 'cliente'], ({ u, p, b }) => { const c = cliente(u, p.id), x = abrirPfx(b64(b.pfx, 'Certificado'), b.senha); motor.guardarCertificado(c.id, x, u.email); jaProcessar(c.id); return { titular: x.titular, valido_ate: x.validoAte }; });
   r('DELETE', '/clientes/:id/certificado', EQUIPE, ({ u, p }) => { const c = cliente(u, p.id); db.tx(() => { db.rodar('DELETE FROM certificados WHERE cliente_id = ?', c.id); db.rodar("UPDATE clientes SET acesso = 'procuracao', config = json_remove(config, '$.fonteCompleta') WHERE id = ?", c.id); motor.fechar(c, '', 'CERTIFICADO'); db.auditar(u.email, 'apagar_certificado', c.id); }); return { ok: true }; });
   r('POST', '/clientes/:id/portal', EQUIPE, ({ u, p, b }) => { const c = cliente(u, p.id); portal(c.id, String(b.email || '').trim().toLowerCase(), u.email); return { ok: true }; });
   r('DELETE', '/clientes/:id/portal/:uid', EQUIPE, ({ u, p }) => { const c = cliente(u, p.id); db.rodar('DELETE FROM acessos_portal WHERE cliente_id = ? AND usuario_id = ?', c.id, Number(p.uid)); db.auditar(u.email, 'retirar_portal', c.id, { usuario: Number(p.uid) }); return { ok: true }; });
@@ -145,6 +146,17 @@ export function criarApi({ db, motor, contas, receita, status, emSegundoPlano = 
     }
     db.auditar(u.email, 'importar_xml', c.id, { ...res, recusadas: res.recusadas.length }); jaProcessar(c.id); return { ...res, competencias: [...comps].sort() };
   });
+
+  // ---------- notas de serviço ----------
+  const EMITE = [...EQUIPE, 'cliente'], nota = (u, id) => { const n = motor.notas.nota(Number(id)); exigir(n, 'Nota não encontrada', 404); return { n, c: cliente(u, n.cliente_id) }; };
+  r('GET', '/servicos', TODOS, () => servicosEmitiveis.map((s) => [s.codigo, s.descricao, s.incidencia]));
+  r('GET', '/clientes/:id/notas', TODOS, ({ u, p }) => motor.notas.listar(cliente(u, p.id)));
+  r('POST', '/clientes/:id/notas', EMITE, ({ u, p, b }) => motor.notas.emitir(cliente(u, p.id), b, u.email));
+  r('GET', '/clientes/:id/tomador/:doc', EMITE, async ({ u, p }) => { cliente(u, p.id); const d = limparCnpj(p.doc); exigir(cnpjValido(d), 'CNPJ inválido'); const k = await consultar(d); return { doc: d, nome: k.razao, municipio: k.municipio, uf: k.uf, endereco: k.endereco || null }; });
+  r('POST', '/notas/:id/cancelar', EMITE, ({ u, p, b }) => { const { n, c } = nota(u, p.id); return motor.notas.cancelar(c, n, b, u.email); });
+  r('POST', '/notas/:id/verificar', EMITE, async ({ u, p }) => { const { n, c } = nota(u, p.id); await motor.notas.resolver(c.id); return motor.notas.resumo(motor.notas.nota(n.id)); });
+  r('GET', '/notas/:id/pdf', TODOS, ({ u, p }) => { const { n, c } = nota(u, p.id); return { arquivo: { nome: `NFSe_${n.numero_nfse}_${c.cnpj}.pdf`, mime: 'application/pdf', conteudo: motor.notas.pdf(c, n) } }; });
+  r('GET', '/notas/:id/xml', TODOS, ({ u, p }) => { const { n, c } = nota(u, p.id); exigir(n.xml, 'Esta nota não foi emitida', 409); return { arquivo: { nome: `NFSe_${n.numero_nfse}_${c.cnpj}.xml`, mime: 'application/xml', conteudo: Buffer.from(n.xml, 'utf8') } }; });
 
   // ---------- folha e lançamentos ----------
   r('POST', '/clientes/:id/pessoas', EQUIPE, ({ u, p, b }) => { const c = cliente(u, p.id); exigir(['EMPREGADO', 'PROLABORE'].includes(b.tipo), 'Tipo inválido'); exigir(Number.isInteger(b.dependentes ?? 0) && (b.dependentes ?? 0) >= 0 && (b.dependentes ?? 0) < 30, 'Dependentes inválido'); db.rodar('INSERT INTO pessoas (cliente_id, nome, tipo, salario, dependentes, desde) VALUES (?,?,?,?,?,?)', c.id, texto(b.nome, 'Nome', 120), b.tipo, cent(b.salario, 'Salário'), b.dependentes ?? 0, exigirComp(b.desde || c.desde)); db.auditar(u.email, 'incluir_pessoa', c.id, { tipo: b.tipo }); jaProcessar(c.id); return { ok: true }; });

@@ -48,3 +48,9 @@ CREATE TABLE IF NOT EXISTS excecoes (id INTEGER PRIMARY KEY, cliente_id INTEGER 
   titulo TEXT NOT NULL, detalhe TEXT, aprovavel INTEGER NOT NULL DEFAULT 0, criada_em TEXT NOT NULL, resolvida_em TEXT, resolvida_por TEXT);
 CREATE UNIQUE INDEX IF NOT EXISTS ux_exc ON excecoes (cliente_id, comp, codigo) WHERE resolvida_em IS NULL;
 CREATE TABLE IF NOT EXISTS eventos (id INTEGER PRIMARY KEY, em TEXT NOT NULL, cliente_id INTEGER REFERENCES clientes(id) ON DELETE CASCADE, comp TEXT, tipo TEXT NOT NULL, texto TEXT NOT NULL);
+
+-- Notas de serviço emitidas pela plataforma. A linha é gravada antes do envio: um envio sem resposta nunca é repetido às cegas.
+CREATE TABLE IF NOT EXISTS notas (id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE, pedido TEXT NOT NULL, serie INTEGER NOT NULL, numero INTEGER NOT NULL, id_dps TEXT NOT NULL,
+  estado TEXT NOT NULL CHECK (estado IN ('enviando','incerta','emitida','recusada','cancelando','cancelada')), comp TEXT NOT NULL, data TEXT NOT NULL, valor INTEGER NOT NULL, dados TEXT NOT NULL, dps TEXT NOT NULL,
+  chave TEXT, numero_nfse TEXT, xml TEXT, erro TEXT, cancelamento TEXT, quem TEXT NOT NULL, criada_em TEXT NOT NULL, tentada_em TEXT NOT NULL, emitida_em TEXT, cancelada_em TEXT, UNIQUE (cliente_id, pedido), UNIQUE (cliente_id, serie, numero));
+CREATE INDEX IF NOT EXISTS ix_nota ON notas (cliente_id, id);

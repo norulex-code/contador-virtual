@@ -7,3 +7,8 @@ export function apurarMei({ comp, atividade = 'SERVICO', caminhoneiro = false })
   return { regime: 'MEI', comp, tributos: t, total: Object.values(t).reduce((a, b) => a + b, 0), avisos: p.previsto ? [`Valor previsto: ${p.fonte}. A guia oficial prevalece.`] : [] };
 }
 export const LIMITE_MEI = 81_000_00;
+/** Limite anual de receita, proporcional aos meses no ano de abertura (LC 123/2006, art. 18-A e 18-F). */
+export function limiteMei({ inicio, ano, caminhoneiro = false }) {
+  const cheio = caminhoneiro ? 251_600_00 : LIMITE_MEI, meses = inicio?.slice(0, 4) === String(ano) ? 13 - Number(inicio.slice(5, 7)) : 12;
+  return Math.round((cheio / 12) * meses);
+}

@@ -13,11 +13,13 @@ import { vencimento, CODIGO_DARF } from '../fiscal/agenda.js';
 import { ULTIMO_PA_PGDASD } from '../integracoes/receita.js';
 import { lerNfse, lerCancelamentoNfse } from '../integracoes/xml.js';
 import { emailValido } from '../integracoes/smtp.js';
+import { SefinSimulada } from '../integracoes/nfse.js';
+import { criarNotas } from './notas.js';
 
 const MINIMO = 10_00; // DAS e DARF abaixo de R$ 10 não são emitidos: acumulam
 const MANTER = new Set(['ENVIO', 'CERTIFICADO', 'MENSAGEM', 'ISS', 'CBS_IBS', 'EMAIL', 'NFSE', 'DCTFWEB', 'INADIMPLENTE', 'MINIMO', 'SITUACAO']);
 
-export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse = null, consultarCnpj, escritorio = 'Escritório contábil', url = '' }) {
+export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse = null, consultarCnpj, sefin = null, escritorio = 'Escritório contábil', url = '' }) {
   const dados = criarDados(db), ocupados = new Map(), simulado = receita.simulado;
 
   // ---------- exceções ----------
@@ -216,7 +218,7 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
     const a = db.um('SELECT estado FROM apuracoes WHERE cliente_id = ? AND comp = ?', c.id, comp);
     if (a && ['transmitida', 'concluida', 'transmitindo', 'incerta'].includes(a.estado) && c.regime !== 'MEI') abrir(c, comp, 'SITUACAO', 'As notas mudaram depois da apuração', 'Uma nota foi incluída ou cancelada depois da entrega. Confira se é preciso retificar.', { gravidade: 'alta' });
   }
-  function cancelar(c, chave) { const d = db.um('SELECT * FROM documentos WHERE cliente_id = ? AND chave = ? AND cancelado = 0', c.id, chave); if (!d) return false; db.rodar('UPDATE documentos SET cancelado = 1 WHERE id = ?', d.id); aposMudanca(c, d.comp); return true; }
+  function cancelar(c, chave) { db.rodar("UPDATE notas SET estado = 'cancelada', cancelada_em = ? WHERE cliente_id = ? AND chave = ? AND estado IN ('emitida','cancelando')", agoraISO(), c.id, chave); const d = db.um('SELECT * FROM documentos WHERE cliente_id = ? AND chave = ? AND cancelado = 0', c.id, chave); if (!d) return false; db.rodar('UPDATE documentos SET cancelado = 1 WHERE id = ?', d.id); aposMudanca(c, d.comp); return true; }
 
   async function sincronizarNfse(id, forcar = false) {
     const c = dados.cliente(id), x = cofreDe(c.cnpj);
@@ -300,7 +302,7 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
   const enviarFila = () => emFila('envios', despachar);
   const cicloCliente = (id) => emFila(id, async () => {
     if (!dados.cliente(id)?.ativo) return;
-    await sincronizarNfse(id); const c = dados.cliente(id);
+    await api.notas.resolver(id); await sincronizarNfse(id); const c = dados.cliente(id);
     if (!c.acesso_erro?.startsWith(hoje())) for (const comp of intervalo(c.desde, compAnterior())) {
       const e = await processar(id, comp); await guiaDaFolha(dados.cliente(id), comp);
       if (c.regime === 'SIMPLES' && !['concluida', 'transmitida'].includes(e)) break; // o PGDAS-D exige a ordem dos meses
@@ -354,5 +356,7 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
     const ret = c.regime === 'SIMPLES' && a.declaracao_id ? 1 : 0;
     db.tx(() => { db.rodar("UPDATE apuracoes SET estado = 'aberta', hash = NULL, aprovada_por = NULL, aprovada_total = NULL, retificar = ? WHERE id = ?", ret, a.id); if (c.regime !== 'SIMPLES') db.rodar("UPDATE guias SET estado = 'substituida' WHERE cliente_id = ? AND comp = ? AND tipo <> 'INSS' AND estado IN ('emitida','enviada')", id, comp); fechar(c, comp, 'SITUACAO', quem); db.auditar(quem, 'reabrir_apuracao', id, { comp, retificar: !!ret }); db.evento(id, comp, 'reabertura', `Competência reaberta por ${quem}${ret ? ' para retificação' : ''}`); });
   }
-  return { dados, processar, ciclo, cicloCliente, cadastrar, guardarCertificado, aprovar, reabrir, confirmar, gravarDocumento, cancelar, aposMudanca, sincronizarNfse, despachar: enviarFila, enviarGuia, gravarGuia, pagar, fechar, abrir, arquivo, cofreDe, simulado, escritorio };
+  const api = { dados, processar, ciclo, cicloCliente, cadastrar, guardarCertificado, aprovar, reabrir, confirmar, gravarDocumento, cancelar, aposMudanca, sincronizarNfse, despachar: enviarFila, enviarGuia, gravarGuia, pagar, fechar, abrir, arquivo, cofreDe, simulado, escritorio };
+  api.notas = criarNotas({ db, motor: api, sefin: sefin || new SefinSimulada(db) });
+  return api;
 }

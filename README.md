@@ -1,6 +1,6 @@
 # Contador Virtual
 
-Cadastre o cliente pelo CNPJ ou pelo certificado digital A1. A plataforma busca o cadastro, reúne o faturamento, apura os tributos, confere com a Receita, transmite o PGDAS-D, emite as guias oficiais, envia ao cliente por e-mail, lembra do vencimento e acompanha o pagamento.
+Cadastre o cliente pelo CNPJ ou pelo certificado digital A1. A plataforma busca o cadastro, reúne o faturamento, apura os tributos, confere com a Receita, transmite o PGDAS-D, emite as guias oficiais e as notas de serviço, envia ao cliente por e-mail, lembra do vencimento e acompanha o pagamento.
 
 Node 22.13 ou mais novo e `openssl`. Nenhuma dependência de npm.
 
@@ -20,6 +20,7 @@ Abra `http://localhost:8099/demo/equipe` (escritório) ou `/demo/cliente` (porta
 | **Simples Nacional** | Cálculo, conferência com a Receita, PGDAS-D, DAS, reemissão em atraso, baixa do pagamento | DEFIS; PGDAS-D a partir de 01/2027 (veja abaixo) |
 | **Lucro Presumido** | DARF de PIS, Cofins, IRPJ e CSLL | DCTFWeb/MIT, SPED, guia de ISS e ICMS |
 | **Lucro Real** | Cálculo e DARF, sempre depois da sua aprovação | Escrituração, LALUR, DCTFWeb/MIT, SPED, ISS e ICMS |
+| **Notas de serviço (MEI e Simples)** | Numeração, assinatura, envio, registro no faturamento e conferência quando o governo não responde | Preencher a nota e confirmar |
 | **Folha** | Estimativa e guia da DCTFWeb já fechada | eSocial, FGTS Digital |
 | **CBS e IBS (2027)** | Estimativa e aviso de prazo | Apuração assistida e guia no portal oficial |
 
@@ -27,11 +28,21 @@ Guias feitas em outros portais podem ser registradas na ficha do cliente e segue
 
 A plataforma para e pede sua decisão quando: é a primeira apuração do cliente; o enquadramento não foi confirmado; o faturamento foge muito da média; o cálculo da Receita difere do nosso em mais de R$ 0,05; falta histórico, folha ou acesso; o limite ou sublimite foi ultrapassado; ou é Lucro Real.
 
+### Notas de serviço (NFS-e nacional)
+
+O dono da empresa, no portal, ou a equipe emite e cancela a nota. A nota vai assinada com o A1 da empresa, enviado pela tela, e entra sozinha no faturamento do mês.
+
+- Na simulação, a nota não existe no sistema nacional. Com `NFSE_TESTE=1`, ela vai ao ambiente de testes do governo: exige o certificado real e não tem valor fiscal.
+- Cada nota é gravada antes do envio. Sem resposta, a plataforma pergunta ao governo se ela saiu e só então libera outra.
+- A numeração usa a série 500. Se outro sistema da empresa já usou o número, a série muda.
+- O PDF é um resumo. O DANFSe oficial é baixado no portal nacional com a chave de acesso.
+- Não atende: Lucro Presumido e Real, obras e eventos (exigem dados próprios), exportação de serviço, substituição de nota e **notas com data a partir de 01/2027**, bloqueadas em produção até a publicação do esquema com CBS e IBS do Simples.
+
 ### De onde vem o faturamento
 
 O CNPJ sozinho não revela quanto a empresa vendeu. As fontes são:
 
-1. **NFS-e nacional**: automática, com o certificado A1 do cliente.
+1. **NFS-e nacional**: as emitidas aqui entram na hora; as emitidas em outro lugar são buscadas com o certificado A1 do cliente (exceto MEI).
 2. **NF-e e NFC-e**: XML enviado na ficha ou no portal. A Receita não devolve ao emissor as notas que ele próprio emitiu.
 3. **Sistema de vendas**: `POST /api/v1/receitas` com o token da empresa.
 4. **Confirmação**: o cliente recebe um e-mail e informa o valor no portal.

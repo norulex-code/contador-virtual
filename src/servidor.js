@@ -14,6 +14,7 @@ import { Receita } from './integracoes/receita.js';
 import { receitaSimulada } from './integracoes/fabrica-simulada.js';
 import { criarSmtp } from './integracoes/smtp.js';
 import { baixarNfse } from './integracoes/adn.js';
+import { Sefin } from './integracoes/nfse.js';
 import { consultarCnpj } from './integracoes/cadastro.js';
 import { carregarConfig } from './config.js';
 
@@ -30,14 +31,14 @@ export function montar(cfg, { consultar = consultarCnpj, chaves = criarChaves(),
   db.gravarConfig('ambiente', cfg.ambiente);
   const cofre = criarCofre(cfg.chaveMestra), contas = criarContas(db), prod = cfg.ambiente === 'producao';
   let motor; const receita = prod ? new Receita(new Serpro({ ...cfg.serpro, escritorio: cfg.certificado, certificadoDoCliente: (cnpj) => motor.cofreDe(cnpj) })) : receitaSimulada(db);
-  motor = criarMotor({ db, receita, cofre, enviarEmail: prod ? criarSmtp(cfg.smtp) : null, baixarNfse: prod ? baixarNfse : null, consultarCnpj: consultar, escritorio: cfg.escritorio, url: cfg.origem });
+  motor = criarMotor({ db, receita, cofre, enviarEmail: prod ? criarSmtp(cfg.smtp) : null, baixarNfse: prod ? baixarNfse : null, consultarCnpj: consultar, sefin: cfg.nfse ? new Sefin(cfg.nfse) : null, escritorio: cfg.escritorio, url: cfg.origem });
   if (cfg.admin && !db.um("SELECT 1 FROM usuarios WHERE papel = 'admin'")) contas.criar({ email: cfg.admin, papel: 'admin' }, 'instalação');
   const status = () => ({ ambiente: cfg.ambiente, itens: [
     { nome: 'Consulta de CNPJ', ok: true, detalhe: 'BrasilAPI, com publica.cnpj.ws de reserva' },
     { nome: 'Receita Federal (Integra Contador)', ok: prod, detalhe: prod ? `Certificado do escritório válido até ${cfg.certificado.validoAte}` : 'Simulado: nenhuma declaração é entregue e as guias não valem' },
-    { nome: 'NFS-e nacional', ok: prod, detalhe: prod ? 'Busca diária dos clientes com certificado' : 'Desligada na simulação' },
+    { nome: 'NFS-e nacional', ok: prod, detalhe: prod ? 'Emissão, cancelamento e busca diária, com o certificado de cada empresa' : cfg.nfse ? 'Emissão no ambiente de testes do governo: exige o certificado e não tem valor fiscal' : 'Simulada: as notas emitidas não valem' },
     { nome: 'E-mail', ok: prod, detalhe: prod ? `${cfg.smtp.de} por ${cfg.smtp.host}` : 'Simulado: nada é enviado' }, { nome: 'Login com o Google', ok: !!cfg.clientId, detalhe: cfg.origem }] });
-  const api = criarApi({ db, motor, contas, receita, status });
+  const api = criarApi({ db, motor, contas, receita, status, consultar });
 
   const limites = new Map();
   function limitar(chave, max) { const m = Math.floor(Date.now() / 60e3); if (limites.size > 20_000) limites.clear(); const x = limites.get(chave); if (!x || x.m !== m) { limites.set(chave, { m, n: 1 }); return; } if (++x.n > max) throw new ErroHttp(429, 'Muitas tentativas. Aguarde um minuto.'); }
@@ -85,7 +86,7 @@ export function montar(cfg, { consultar = consultarCnpj, chaves = criarChaves(),
       if (bruto === '/api/auth/sair' && req.method === 'POST') { contas.encerrar(ck[SESSAO]); cookie(SESSAO, '', 0, 'Lax'); return enviar(200, { ok: true }); }
       if (api_) {
         const x = await api.tratar({ metodo: req.method, caminho: bruto, usuario, consulta: q, corpo: escrita && usuario ? await jsonDe(req, 12e6) : {} });
-        if (x?.arquivo?.conteudo) { res.setHeader('content-disposition', `${q.baixar ? 'attachment' : 'inline'}; filename="${x.arquivo.nome.replace(/[^\w.-]/g, '_')}"`); return enviar(200, Buffer.from(x.arquivo.conteudo), 'application/pdf'); }
+        if (x?.arquivo?.conteudo) { res.setHeader('content-disposition', `${q.baixar || x.arquivo.mime === 'application/xml' ? 'attachment' : 'inline'}; filename="${x.arquivo.nome.replace(/[^\w.-]/g, '_')}"`); return enviar(200, Buffer.from(x.arquivo.conteudo), x.arquivo.mime === 'application/xml' ? 'application/xml' : 'application/pdf'); }
         return enviar(200, x);
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') throw new ErroHttp(405, 'Método não permitido');
