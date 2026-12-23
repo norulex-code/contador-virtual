@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign, createHmac, randomBytes } from 'node:crypto';
+import { generateKeyPairSync, sign, createHash, createHmac, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import http from 'node:http';
 import { abrirBanco } from '../src/banco.js';
@@ -29,8 +29,8 @@ test('JWKS: rotação de chave é percebida e kid inventado não gera buscas em 
 });
 test('volta só aceita caminho relativo', () => { for (const v of ['//evil.com', '/\\evil', 'https://evil.com', '/a%2F', '/a\nb', undefined, 'x']) assert.equal(voltaSegura(v), '/'); assert.equal(voltaSegura('/#/clientes/1'), '/#/clientes/1'); });
 
-async function subir({ semAdmin } = {}) {
-  fixarRelogio('2026-11-10'); const db = abrirBanco(), cfg = { ambiente: 'simulado', chaveMestra: randomBytes(32).toString('base64'), origem: 'https://painel.exemplo.com', clientId: CID, admin: semAdmin ? '' : 'admin@x.com', escritorio: 'E', banco: ':memory:' };
+async function subir({ semAdmin, painelHash = '' } = {}) {
+  fixarRelogio('2026-11-10'); const db = abrirBanco(), cfg = { ambiente: 'simulado', chaveMestra: randomBytes(32).toString('base64'), origem: 'https://painel.exemplo.com', clientId: CID, admin: semAdmin ? '' : 'admin@x.com', escritorio: 'E', banco: ':memory:', painelHash };
   const app = montar(cfg, { db, chaves: chaves(), consultar: async () => CADASTRO }); app.servidor.listen(0, '127.0.0.1'); await once(app.servidor, 'listening'); const porta = app.servidor.address().port;
   const pedir = (metodo, caminho, { cookie, corpo, origem = cfg.origem, tipo = 'application/json', host = 'painel.exemplo.com', ...h } = {}) => new Promise((ok, erro) => { const c = corpo === undefined ? null : typeof corpo === 'string' ? corpo : JSON.stringify(corpo); const r = http.request({ port: porta, method: metodo, path: caminho, headers: { host, ...(origem && metodo !== 'GET' ? { origin: origem } : {}), ...(cookie ? { cookie } : {}), ...(c != null ? { 'content-type': tipo, 'content-length': Buffer.byteLength(c) } : {}), ...h } }, (res) => { const p = []; res.on('data', (d) => p.push(d)); res.on('end', () => { const t = Buffer.concat(p).toString(); let j = null; try { j = JSON.parse(t); } catch { /* html */ } ok({ s: res.statusCode, h: res.headers, t, j, ck: (res.headers['set-cookie'] || []) }); }); }); r.on('error', erro); r.end(c ?? undefined); });
   const inicio = async (volta = '/') => { const r = await pedir('GET', '/api/auth/google/entrar?volta=' + encodeURIComponent(volta)), u = new URL(r.h.location); return { cookie: r.ck[0].split(';')[0], bruto: r.ck[0], state: u.searchParams.get('state'), nonce: u.searchParams.get('nonce'), u }; };
@@ -96,5 +96,15 @@ test('token do ERP: escreve só faturamento da própria empresa e pode ser revog
   const env = (c, tk = token) => a.pedir('POST', '/api/v1/receitas', { corpo: c, authorization: 'Bearer ' + tk, origem: null }), l = { receitas: [{ id: '1', data: '2026-10-05', valor: 5000 }] };
   assert.deepEqual((await env(l)).j, { recebidas: 1, novas: 1 }); assert.deepEqual((await env(l)).j, { recebidas: 1, novas: 0 }); assert.equal((await env(l, 'cv_x')).s, 401); assert.equal((await env({ receitas: [{ id: '2', data: '2026-02-31', valor: 1 }] })).s, 400); assert.equal((await env({ receitas: [{ id: '2', data: '2026-10-01', valor: -5 }] })).s, 400);
   assert.equal((await a.pedir('GET', '/api/clientes/1', { authorization: 'Bearer ' + token })).s, 401); const d = (await a.pedir('GET', '/api/clientes/1', { cookie })).j; assert.ok(!JSON.stringify(d).includes(token)); await a.pedir('DELETE', '/api/clientes/1/tokens/' + d.tokens[0].id, { cookie }); assert.equal((await env(l)).s, 401);
+});
+test('token do painel: só leitura, desligado por padrão e sem dados sensíveis', async (t) => {
+  const tk = 'cvp_' + randomBytes(32).toString('base64url'), a = await subir({ painelHash: createHash('sha256').update(tk).digest('hex') }); t.after(a.fim); const { cookie } = await a.entrar(), le = (c, k = tk, m = 'GET') => a.pedir(m, c, { authorization: 'Bearer ' + k });
+  await a.pedir('POST', '/api/clientes', { cookie, corpo: { cnpj: CNPJ(1), email: 'cli@x.com' } });
+  const g = (await a.pedir('POST', '/api/clientes/1/guias', { cookie, corpo: { pdf: Buffer.from('%PDF-1.4 teste').toString('base64'), tipo: 'ISS', comp: '2026-10', descricao: 'ISS', valor: 12345, vencimento: '2026-11-20' } })).j.id;
+  const r = await le('/api/v1/painel'); assert.equal(r.s, 200); assert.equal(r.j.ambiente, 'simulado'); assert.equal(r.j.comp, '2026-10'); assert.equal(r.j.clientes.length, 1); assert.deepEqual([r.j.guias[0].id, r.j.guias[0].valor, r.j.guias[0].pdf], [g, 12345, 1]); assert.ok(r.j.pendencias.length); assert.ok(!/cli@x\.com|certificado"|folha/.test(JSON.stringify(r.j)));
+  assert.match((await le(`/api/v1/painel/guias/${g}/pdf`)).h['content-type'], /pdf/); assert.equal((await le('/api/v1/painel/guias/999/pdf')).s, 404);
+  for (const k of ['', 'x', tk + 'a', 'cvp_' + 'A'.repeat(43)]) assert.equal((await le('/api/v1/painel', k)).s, 401);
+  assert.equal((await le('/api/clientes')).s, 401); assert.notEqual((await le('/api/v1/painel', tk, 'POST')).s, 200);
+  const d = await subir(); t.after(d.fim); assert.notEqual((await d.pedir('GET', '/api/v1/painel', { authorization: 'Bearer ' + tk })).s, 200);
 });
 test('banco de simulação não abre em produção', async () => { const db = abrirBanco(); db.gravarConfig('ambiente', 'simulado'); assert.throws(() => montar({ ambiente: 'producao', chaveMestra: randomBytes(32).toString('base64') }, { db }), /outro arquivo/); });

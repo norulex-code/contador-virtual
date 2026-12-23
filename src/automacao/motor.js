@@ -92,7 +92,7 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
   async function simples(c, comp, a) {
     if (comp > ULTIMO_PA_PGDASD) {
       const r = dados.calcular(c, comp); mudar(a, { resultado: JSON.stringify(r), total: r.total, estado: 'revisao' });
-      abrir(c, comp, 'PGDASD_2027', 'Transmita pelo portal do Simples Nacional', `O DAS calculado é de ${reais(r.total)}. O PGDAS-D 2027 tem API própria no Receita Integra, prevista para janeiro de 2027 e ainda não publicada. Até ela ser integrada, a entrega é manual; depois registre a guia aqui.`, { gravidade: 'alta' });
+      abrir(c, comp, 'PGDASD_2027', 'Transmita pelo portal do Simples Nacional', `O DAS calculado é de ${reais(r.total)}. O PGDAS-D 2027 tem API própria no Receita Integra, prevista para janeiro de 2027 e ainda não publicada. Até ela ser integrada, a entrega é manual; depois registre a guia na ficha da empresa.`, { gravidade: 'alta' });
       return;
     }
     // Uma transmissão sem resposta nunca é repetida às cegas: primeiro se pergunta à Receita.
@@ -156,7 +156,7 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
       const g = await receita.darf(c, { comp, codigo, valor, vencimento: vencimento(t, comp), trimestral: t === 'IRPJ' || t === 'CSLL', descricao: `${nomes[t]} ${compBR(comp)}` }); acessoOk(c);
       gravarGuia(c, comp, t, nomes[t], g, codigo);
     }
-    if (r.tributos.ISS) abrir(c, comp, 'ISS', `Emitir a guia de ISS: ${reais(r.tributos.ISS)}`, `Cada prefeitura tem o próprio sistema. Emita no portal de ${c.municipio || 'seu município'} e registre a guia aqui.`, { unica: true });
+    if (r.tributos.ISS) abrir(c, comp, 'ISS', `Emitir a guia de ISS: ${reais(r.tributos.ISS)}`, `Cada prefeitura tem o próprio sistema. Emita no portal de ${c.municipio || 'seu município'} e registre a guia na ficha da empresa.`, { unica: true });
     if (r.tributos.CBS) abrir(c, comp, 'CBS_IBS', `CBS e IBS estimados: ${reais(r.tributos.CBS + r.tributos.IBS)}`, `Confira a apuração assistida da Receita e do Comitê Gestor e emita a guia por lá. Vencimento do saldo estimado: ${br(vencimento('CBS', comp))}.`, { gravidade: 'alta', unica: true });
     db.tx(() => { if (!db.um("SELECT 1 FROM arquivos WHERE cliente_id = ? AND comp = ? AND tipo = 'MEMORIA'", c.id, comp)) arquivo(c, comp, 'MEMORIA', `Memoria_${comp}_${c.cnpj}.pdf`, msg.memoria(c, r, { escritorio, simulado })); mudar(a, { estado: 'concluida' }); primeiraOk(c);
       if (r.trimestral?.prejuizoFinal !== undefined) { c.config.prejuizo = r.trimestral.prejuizoFinal; c.config.baseNegativa = r.trimestral.baseNegativaFinal; db.rodar('UPDATE clientes SET config = ? WHERE id = ?', JSON.stringify(c.config), c.id); } });

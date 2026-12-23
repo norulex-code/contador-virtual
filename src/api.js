@@ -189,5 +189,14 @@ export function criarApi({ db, motor, contas, receita, status, emSegundoPlano = 
     const c = dados.cliente(t.cliente_id); exigir(c.ativo, 'Cliente inativo', 403); db.rodar('UPDATE tokens_api SET usado_em = ? WHERE id_hash = ?', agoraISO(), t.id_hash); const l = Array.isArray(b?.receitas) ? b.receitas : []; exigir(l.length && l.length <= 1000, 'Envie "receitas" com 1 a 1000 itens');
     return db.tx(() => { let novas = 0; for (const x of l) { exigir(dataOk(x.data), 'data inválida (AAAA-MM-DD)'); aberto(c, x.data.slice(0, 7)); if (x.anexo) exigir(ANEXOS.includes(x.anexo), 'anexo inválido'); if (x.tratamentos) exigir(Array.isArray(x.tratamentos) && x.tratamentos.every((y) => TRATAMENTOS.includes(y)), 'tratamentos inválido'); novas += motor.gravarDocumento(c, { tipo: 'ERP', chave: 'erp:' + texto(x.id, 'id', 80), comp: x.data.slice(0, 7), data: x.data, valor: cent(x.valor), anexo: x.anexo, mercado: x.mercado === 'externo' ? 'externo' : 'interno', tratamentos: x.tratamentos, descricao: String(x.descricao || '').slice(0, 200) }, 'erp') ? 1 : 0; } return { recebidas: l.length, novas }; });
   }
-  return { tratar, receitaPorToken };
+  /** Resumo para outro painel do escritório (só leitura): sem certificados, folha, sócios nem conteúdo de notas. */
+  function resumoExterno() {
+    const comp = compAnterior(), h = hoje();
+    return { comp, hoje: h, ambiente: status().ambiente,
+      clientes: db.todos(`SELECT c.id, c.cnpj, c.razao, c.regime, c.acesso, a.estado, a.total FROM clientes c LEFT JOIN apuracoes a ON a.cliente_id = c.id AND a.comp = ? WHERE c.ativo = 1 ORDER BY c.razao`, comp),
+      guias: db.todos(`SELECT g.id, g.cliente_id, c.razao, g.comp, g.descricao, g.valor, g.multa, g.juros, g.vencimento, g.pagar_ate, g.linha, g.estado, g.enviada_em, g.paga_em, g.arquivo_id IS NOT NULL pdf FROM guias g JOIN clientes c ON c.id = g.cliente_id WHERE c.ativo = 1 AND (g.estado IN ('emitida','enviada') OR (g.estado = 'paga' AND g.comp >= ?)) ORDER BY g.vencimento, c.razao LIMIT 2000`, somarMeses(comp, -1)),
+      pendencias: db.todos(`SELECT e.id, e.cliente_id, c.razao, e.comp, e.codigo, e.gravidade, e.aprovavel, e.titulo, e.detalhe FROM excecoes e JOIN clientes c ON c.id = e.cliente_id WHERE e.resolvida_em IS NULL AND c.ativo = 1 ORDER BY e.aprovavel DESC, CASE e.gravidade WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, e.id LIMIT 500`) };
+  }
+  function pdfDaGuia(id) { const a = db.um("SELECT f.* FROM guias g JOIN arquivos f ON f.id = g.arquivo_id JOIN clientes c ON c.id = g.cliente_id WHERE g.id = ? AND c.ativo = 1 AND g.estado <> 'substituida'", Number(id)); exigir(a, 'Guia sem PDF', 404); return a; }
+  return { tratar, receitaPorToken, resumoExterno, pdfDaGuia };
 }

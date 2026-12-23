@@ -8,7 +8,7 @@ import { criarCofre } from './integracoes/cofre.js';
 import { criarMotor } from './automacao/motor.js';
 import { criarApi } from './api.js';
 import { criarContas } from './auth/contas.js';
-import { criarChaves, validarIdToken, voltaSegura, iguais } from './auth/google.js';
+import { criarChaves, validarIdToken, voltaSegura, iguais, sha } from './auth/google.js';
 import { Serpro } from './integracoes/serpro.js';
 import { Receita } from './integracoes/receita.js';
 import { receitaSimulada } from './integracoes/fabrica-simulada.js';
@@ -57,6 +57,12 @@ export function montar(cfg, { consultar = consultarCnpj, chaves = criarChaves(),
 
       if (bruto === '/api/saude') return enviar(200, { ok: true });
       if (bruto === '/api/v1/receitas' && req.method === 'POST') { limitar('t' + ip, 120); return enviar(200, api.receitaPorToken((req.headers.authorization || '').replace(/^Bearer /, ''), await jsonDe(req, 2e6))); }
+      // Outro painel do escritório lê o resumo com um token só de leitura. O servidor guarda apenas o SHA-256 dele.
+      const doPainel = cfg.painelHash && req.method === 'GET' && /^\/api\/v1\/painel(?:\/guias\/(\d{1,12})\/pdf)?$/.exec(bruto);
+      if (doPainel) {
+        limitar('p' + ip, 120); const tk = /^Bearer (cvp_[\w-]{43})$/.exec(req.headers.authorization || '')?.[1]; if (!tk || !iguais(sha(tk), cfg.painelHash)) throw new ErroHttp(401, 'Token inválido');
+        return doPainel[1] ? enviar(200, Buffer.from(api.pdfDaGuia(doPainel[1]).conteudo), 'application/pdf') : enviar(200, api.resumoExterno());
+      }
       if (bruto === '/api/auth/google/entrar' && req.method === 'GET') {
         limitar('l' + ip, 30);
         const v = voltaSegura(q.volta); if (`${new URL(cfg.origem).protocol}//${req.headers.host}` !== cfg.origem) return ir(`${cfg.origem}/api/auth/google/entrar?volta=${encodeURIComponent(v)}`);

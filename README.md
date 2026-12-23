@@ -70,6 +70,16 @@ docker compose up -d --build
 
 Um contador com registro ativo no CRC deve responder pelas apurações.
 
+## Ligar a outro painel do escritório
+
+`GET /api/v1/painel` devolve clientes, guias em aberto e pendências em JSON, e `GET /api/v1/painel/guias/ID/pdf` devolve o PDF da guia. É só leitura e fica desligado enquanto `PAINEL_TOKEN_SHA256` estiver vazio. O token dá acesso a dados fiscais de todos os clientes: guarde-o só no servidor do outro painel, nunca no navegador.
+
+```bash
+T=cvp_$(openssl rand -base64 32 | tr '+/' '-_' | tr -d '=\n'); echo "token: $T"; printf %s "$T" | openssl dgst -sha256
+```
+
+O resultado do segundo comando vai em `PAINEL_TOKEN_SHA256`. Para revogar, troque o valor e reinicie.
+
 ## Limites conhecidos
 
 - **Ainda não foi testado contra o Serpro, a Receita e o ambiente nacional da NFS-e reais.** Os formatos vieram de clientes públicos dessas APIs e os testes usam respostas simuladas. Na simulação, o "cálculo da Receita" é o da própria plataforma, então a conferência só tem valor em produção.
