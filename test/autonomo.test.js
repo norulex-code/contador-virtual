@@ -43,7 +43,8 @@ test('limites do dono: fora do modo autônomo, na empresa alheia e nos dados do 
 test('produção: só vale certificado que chega à raiz confiável', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'icp-')), f = (n) => join(dir, n), ssl = (...a) => execFileSync('openssl', a, { stdio: 'pipe' }), A = CNPJ(1), nome = `/O=ICP-Brasil/CN=EMPRESA:${A}`;
   try {
-    const raiz = (n) => ssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', f(n + '.k'), '-out', f(n + '.c'), '-days', '400', '-subj', '/CN=Raiz Teste');
+    writeFileSync(f('cnf'), '[req]\ndistinguished_name=dn\nx509_extensions=ca\n[dn]\n[ca]\nbasicConstraints=critical,CA:TRUE\n'); // o openssl do macOS não marca a raiz como AC por padrão
+    const raiz = (n) => ssl('req', '-x509', '-config', f('cnf'), '-newkey', 'rsa:2048', '-nodes', '-keyout', f(n + '.k'), '-out', f(n + '.c'), '-days', '400', '-subj', '/CN=Raiz Teste');
     const emitir = (n, pai, sujeito, ca) => { writeFileSync(f('ext'), `basicConstraints=critical,CA:${ca ? 'TRUE' : 'FALSE'}`); ssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', f(n + '.k'), '-out', f(n + '.r'), '-subj', sujeito); ssl('x509', '-req', '-in', f(n + '.r'), '-CA', f(pai + '.c'), '-CAkey', f(pai + '.k'), '-CAcreateserial', '-days', '300', '-extfile', f('ext'), '-out', f(n + '.c')); };
     const pfx = (n, ...cadeia) => { writeFileSync(f('cad'), cadeia.map((c) => readFileSync(f(c + '.c'))).join('')); ssl('pkcs12', '-export', '-inkey', f(n + '.k'), '-in', f(n + '.c'), ...(cadeia.length ? ['-certfile', f('cad')] : []), '-out', f(n + '.p'), '-passout', 'pass:s'); return readFileSync(f(n + '.p')).toString('base64'); };
     raiz('oficial'); raiz('falsa'); emitir('ac', 'oficial', '/CN=AC Teste', true); emitir('bom', 'ac', nome); emitir('forjado', 'falsa', nome); emitir('comum', 'ac', '/CN=PESSOA'); emitir('neto', 'comum', nome);
