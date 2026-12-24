@@ -88,6 +88,7 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
     if (!motivos.length || (a.aprovada_por && a.aprovada_total === total)) { fechar(c, comp, 'APROVACAO'); return true; }
     mudar(a, { estado: 'revisao' });
     abrir(c, comp, 'APROVACAO', `Conferir e aprovar: ${reais(total)}`, motivos.join(' '), { aprovavel: true, gravidade: 'alta' });
+    if (c.config.autonomo) enfileirar(c, `autorizar:${c.id}:${comp}:${total}`, msg.emailAutorizar(c, comp, total));
     return false;
   }
 
@@ -326,16 +327,18 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
   }
 
   // ---------- ações de pessoas ----------
-  async function cadastrar({ cnpj, email = null, certificado = null, regime = null, desde = null }, quem) {
+  async function cadastrar({ cnpj, email = null, certificado = null, regime = null, desde = null, autonomo = null }, quem) {
     if (certificado) { exigir(!cnpj || limparCnpj(cnpj) === certificado.cnpj, 'O certificado é de outro CNPJ'); cnpj = certificado.cnpj; exigir(certificado.validoAte >= hoje(), 'O certificado está vencido'); }
     cnpj = limparCnpj(cnpj); exigir(cnpjValido(cnpj), 'CNPJ inválido'); exigir(!email || emailValido(email), 'E-mail inválido');
     exigir(!db.um('SELECT 1 FROM clientes WHERE cnpj = ?', cnpj), 'Este CNPJ já está cadastrado', 409);
-    const k = await consultarCnpj(cnpj), s = sugerirPorCnae(k.cnae);
-    const cfg = { anexo: s.anexo, tratamentos: s.tratamentos, presuncao: s.presuncao, mei: s.mei, caminhoneiro: s.caminhoneiro, nota: s.nota, emailCadastro: k.email };
+    const k = await consultarCnpj(cnpj), doCadastro = regimeDoCadastro(k); exigir(!autonomo || ['MEI', 'SIMPLES'].includes(doCadastro), 'O cadastro público não mostra esta empresa como MEI nem no Simples Nacional. O modo autônomo atende só esses dois regimes.', 409);
+    exigir(!autonomo || !k.situacao_cadastral || /^ativa$/i.test(k.situacao_cadastral), `A empresa não está ativa na Receita (${k.situacao_cadastral}). Regularize antes de cadastrar.`, 409); const s = sugerirPorCnae(k.cnae);
+    const cfg = { anexo: s.anexo, tratamentos: s.tratamentos, presuncao: s.presuncao, mei: s.mei, caminhoneiro: s.caminhoneiro, nota: s.nota, emailCadastro: k.email, ...(autonomo ? { autonomo: true, termo: autonomo.termo } : {}) };
     return db.tx(() => {
       const id = Number(db.rodar(`INSERT INTO clientes (cnpj, razao, fantasia, uf, municipio, cod_ibge, cod_tom, inicio_atividade, cnae, cnae_descricao, cnaes, situacao_cadastral, regime, email, acesso, desde, config, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-        cnpj, k.razao, k.fantasia || null, k.uf || null, k.municipio || null, k.cod_ibge || null, k.cod_tom || null, k.inicio_atividade || null, k.cnae, k.cnae_descricao || null, JSON.stringify(k.cnaes || []), k.situacao_cadastral || null, regime || regimeDoCadastro(k), email, certificado ? 'certificado' : 'procuracao', desde || compAnterior(), JSON.stringify(cfg), agoraISO()).lastInsertRowid);
+        cnpj, k.razao, k.fantasia || null, k.uf || null, k.municipio || null, k.cod_ibge || null, k.cod_tom || null, k.inicio_atividade || null, k.cnae, k.cnae_descricao || null, JSON.stringify(k.cnaes || []), k.situacao_cadastral || null, regime || doCadastro, email, certificado ? 'certificado' : 'procuracao', desde || compAnterior(), JSON.stringify(cfg), agoraISO()).lastInsertRowid);
       if (certificado) guardarCertificado(id, certificado, quem);
+      if (autonomo) { db.rodar("UPDATE clientes SET modo = 'revisao' WHERE id = ?", id); db.rodar('INSERT INTO acessos_portal VALUES (?,?)', autonomo.usuario, id); }
       if (k.situacao_cadastral && !/^ativa$/i.test(k.situacao_cadastral)) abrir({ id }, '', 'CADASTRO', `Situação cadastral: ${k.situacao_cadastral}`, 'A empresa não está ativa na Receita. Regularize antes de declarar.', { gravidade: 'alta' });
       db.auditar(quem, 'cadastrar_cliente', id, { cnpj }); db.evento(id, null, 'cadastro', `Cliente cadastrado por ${quem}`);
       return id;

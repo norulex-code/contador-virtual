@@ -11,6 +11,7 @@ export function carregarConfig(e = process.env) {
   if (c.painelHash && !/^[0-9a-f]{64}$/.test(c.painelHash)) erros.push('PAINEL_TOKEN_SHA256: o SHA-256 do token (64 caracteres), não o token');
   const versao = e.NFSE_LEIAUTE || (c.ambiente === 'producao' ? '1.01' : '1.02'); if (!['1.01', '1.02'].includes(versao)) erros.push('NFSE_LEIAUTE deve ser 1.01 ou 1.02');
   c.nfse = c.ambiente === 'producao' ? { teste: false, versao } : e.NFSE_TESTE === '1' ? { teste: true, versao } : null;
+  if (e.ICP_BRASIL_RAIZES) try { c.raizes = readFileSync(e.ICP_BRASIL_RAIZES, 'utf8'); if (!c.raizes.includes('BEGIN CERTIFICATE')) erros.push('ICP_BRASIL_RAIZES deve ser um arquivo PEM'); } catch (x) { erros.push('ICP_BRASIL_RAIZES: ' + x.message); }
   if (c.ambiente === 'producao') {
     for (const k of ['SERPRO_CONSUMER_KEY', 'SERPRO_CONSUMER_SECRET', 'CERT_ESCRITORIO_ARQUIVO', 'SMTP_HOST', 'SMTP_DE']) if (!e[k]) erros.push(`${k} é obrigatório em produção`);
     if (!erros.length) {

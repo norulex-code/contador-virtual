@@ -17,6 +17,25 @@ export const emailLembrete = (c, g) => ({ assunto: `Lembrete: ${g.descricao} ven
 export const emailPedido = (c, comp) => ({ assunto: `Confirme o faturamento de ${compBR(comp)}`, texto: `Olá,\n\nPara apurar os impostos da ${c.razao}, confirme o faturamento de ${compBR(comp)} no portal. Se não houve faturamento, informe também: a declaração sem movimento é obrigatória.\n\nAssim que você confirmar, a apuração segue e a guia chega por e-mail.` });
 export const emailSemGuia = (c, comp) => ({ assunto: `Declaração de ${compBR(comp)} entregue, sem valor a pagar`, texto: `Olá,\n\nA declaração da ${c.razao} referente a ${compBR(comp)} foi entregue. Não há guia a pagar neste mês.\n\nO recibo está disponível no portal.` });
 
+export const emailAutorizar = (c, comp, total) => ({ assunto: `Autorize a declaração de ${compBR(comp)}: ${reais(total)}`, texto: `Olá,\n\nO cálculo de ${compBR(comp)} da ${c.razao} está pronto: ${reais(total)}.\n\nEntre no portal, confira o resumo e autorize o envio. A declaração só segue e a guia só é gerada depois da sua autorização.` });
+
+/** Texto da pendência para o dono da empresa, no modo autônomo. `acao` diz qual formulário a tela abre. */
+const DONO = {
+  CLASSIFICACAO: ['enquadramento', 'Confirme o que a empresa faz', 'A atividade define a tabela de imposto do Simples. Sugerimos uma pelo cadastro da Receita. Uma escolha errada muda o valor do imposto: na dúvida, consulte um contador.'],
+  FATURAMENTO: ['faturamento'], HISTORICO_INCOMPLETO: ['historico', 'Informe o faturamento dos meses anteriores', 'O imposto do Simples depende do que a empresa vendeu nos 12 meses anteriores. Os valores estão nas declarações já entregues, no portal do Simples Nacional.'],
+  FOLHA_INCOMPLETA: ['folha', 'Informe a folha de pagamento', 'Nesta atividade, o imposto muda conforme o que a empresa paga de salários, pró-labore e encargos.'],
+  APROVACAO: ['autorizar'], ACESSO: ['certificado', 'A Receita não aceitou o acesso', 'Envie o certificado digital da empresa de novo e confira se ele está válido.'], CERTIFICADO: ['certificado', null, 'Sem o certificado válido, a plataforma não declara nem emite notas pela empresa.'],
+  EMAIL: ['ajustes', 'Informe o e-mail que recebe as guias', 'As guias e os avisos saem para esse endereço.'], CADASTRO: ['ajustes'], RECEITA: ['tentar'], MENSAGEM: ['resolver'], SITUACAO: ['reabrir', 'As notas mudaram depois da declaração', 'Uma nota foi incluída ou cancelada depois da entrega. Se isso muda o faturamento do mês, abra uma declaração corrigida.'],
+  PGDASD_2027: ['resolver', 'Declare este mês no portal do Simples Nacional'], INADIMPLENTE: ['guia', null, 'Pague e marque como paga na lista de guias. Se passou do prazo, gere a guia atualizada no portal do Simples Nacional.'], MINIMO: ['resolver'],
+  SUBLIMITE: ['contador'], EXCLUIDA: ['contador'], LIMITE: ['contador'], DCTFWEB: ['contador', 'Feche a folha no eSocial'],
+};
+export const RESOLVE_DONO = Object.keys(DONO).filter((k) => ['resolver', 'reabrir'].includes(DONO[k][0]));
+export function pendenciaDoDono(e) {
+  const [acao, titulo, detalhe] = DONO[e.codigo] || ['ver'];
+  const d = (detalhe || e.detalhe || '').replace('É a primeira apuração deste cliente na plataforma.', 'É a primeira declaração feita por aqui.').replace('O cliente está no modo com revisão.', 'Você pediu para autorizar cada envio.');
+  return { id: e.id, codigo: e.codigo, comp: e.comp, gravidade: e.gravidade, acao, titulo: titulo || e.titulo.replace('Conferir e aprovar', 'Confira e autorize'), detalhe: d };
+}
+
 /** Memória de cálculo em PDF. */
 export function memoria(c, r, { escritorio, simulado }) {
   const p = criarPdf({ titulo: `Memória de cálculo ${compBR(r.comp)}`, marca: simulado ? 'SIMULAÇÃO' : null }), pc = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 4 }) + '%';

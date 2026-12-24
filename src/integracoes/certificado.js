@@ -26,3 +26,15 @@ export function lerPem(key, cert) {
   if (!cnpj) throw new ErroHttp(400, 'O certificado não é um e-CNPJ');
   return { key, cert, cnpj, titular: cn.replace(/:[0-9A-Z]{14}$/, ''), validoAte: new Date(x.validTo).toISOString().slice(0, 10) };
 }
+const blocos = (pem) => (String(pem).match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) || []).map((c) => new X509Certificate(c));
+const vigente = (x, em) => new Date(x.validFrom) <= em && em <= new Date(x.validTo);
+/** A cadeia do certificado chega a uma das raízes dadas? Não consulta revogação. Sem raízes, a resposta é sempre não. */
+export function cadeiaConfiavel(pem, raizesPem, em = new Date()) {
+  const raizes = blocos(raizesPem || ''), [folha, ...outros] = blocos(pem); let x = folha;
+  for (let i = 0; x && i < 6; i++) {
+    if (!vigente(x, em)) return false;
+    const assinou = (y) => y.ca && vigente(y, em) && x.checkIssued(y) && x.verify(y.publicKey);
+    if (raizes.some(assinou)) return true; x = outros.find((y) => y.fingerprint256 !== x.fingerprint256 && assinou(y));
+  }
+  return false;
+}

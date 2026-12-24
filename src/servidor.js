@@ -38,7 +38,7 @@ export function montar(cfg, { consultar = consultarCnpj, chaves = criarChaves(),
     { nome: 'Receita Federal (Integra Contador)', ok: prod, detalhe: prod ? `Certificado do escritório válido até ${cfg.certificado.validoAte}` : 'Simulado: nenhuma declaração é entregue e as guias não valem' },
     { nome: 'NFS-e nacional', ok: prod, detalhe: prod ? 'Emissão, cancelamento e busca diária, com o certificado de cada empresa' : cfg.nfse ? 'Emissão no ambiente de testes do governo: exige o certificado e não tem valor fiscal' : 'Simulada: as notas emitidas não valem' },
     { nome: 'E-mail', ok: prod, detalhe: prod ? `${cfg.smtp.de} por ${cfg.smtp.host}` : 'Simulado: nada é enviado' }, { nome: 'Login com o Google', ok: !!cfg.clientId, detalhe: cfg.origem }] });
-  const api = criarApi({ db, motor, contas, receita, status, consultar });
+  const api = criarApi({ db, motor, contas, receita, status, consultar, raizes: cfg.raizes });
 
   const limites = new Map();
   function limitar(chave, max) { const m = Math.floor(Date.now() / 60e3); if (limites.size > 20_000) limites.clear(); const x = limites.get(chave); if (!x || x.m !== m) { limites.set(chave, { m, n: 1 }); return; } if (++x.n > max) throw new ErroHttp(429, 'Muitas tentativas. Aguarde um minuto.'); }

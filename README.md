@@ -10,7 +10,7 @@ Node 22.13 ou mais novo e `openssl`. Nenhuma dependência de npm.
 node demo/demo.js
 ```
 
-Abra `http://localhost:8099/demo/equipe` (escritório) ou `/demo/cliente` (portal). São empresas fictícias em um banco em memória; nada sai do computador.
+Abra `http://localhost:8099/demo/equipe` (escritório), `/demo/cliente` (portal) ou `/demo/novo` (dono que ainda vai cadastrar a empresa). São empresas fictícias em um banco em memória; nada sai do computador.
 
 ## O que é automático e o que não é
 
@@ -27,6 +27,15 @@ Abra `http://localhost:8099/demo/equipe` (escritório) ou `/demo/cliente` (porta
 Guias feitas em outros portais podem ser registradas na ficha do cliente e seguem o mesmo envio e os mesmos lembretes.
 
 A plataforma para e pede sua decisão quando: é a primeira apuração do cliente; o enquadramento não foi confirmado; o faturamento foge muito da média; o cálculo da Receita difere do nosso em mais de R$ 0,05; falta histórico, folha ou acesso; o limite ou sublimite foi ultrapassado; ou é Lucro Real.
+
+### Modo autônomo (MEI e Simples Nacional)
+
+O dono cuida da própria empresa, sem passar pela equipe: cadastra, confirma a atividade, completa o histórico e a folha, confere o mês e autoriza a declaração. No MEI, a guia sai sem perguntas.
+
+- O administrador inclui a pessoa em **Usuários**, como "Dono de empresa". Para uma empresa já cadastrada, marque **Modo autônomo** na ficha.
+- Toda declaração do Simples espera a autorização do dono, salvo se ele escolher o envio automático. O aceite das condições fica na auditoria.
+- Em produção, a prova de que a empresa é da pessoa é o e-CNPJ A1. `ICP_BRASIL_RAIZES` aponta para as raízes oficiais; sem elas, o cadastro pelo dono é recusado. A revogação do certificado não é consultada.
+- Fora do modo: folha no eSocial, declarações anuais, tributos fora do DAS e escrituração contábil, que continua obrigatória para micro e pequenas empresas e é assinada por contador (Código Civil, arts. 1.179 e 1.182). O MEI é dispensado.
 
 ### Notas de serviço (NFS-e nacional)
 

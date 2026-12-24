@@ -6,10 +6,11 @@ import { soma } from './nucleo/dinheiro.js';
 import { ANEXOS as TODOS_ANEXOS, TRATAMENTOS as TRAT } from './fiscal/simples.js';
 import { obrigacoesDoMes } from './fiscal/agenda.js';
 import { PRESUNCAO } from './fiscal/presumido.js';
-import { abrirPfx } from './integracoes/certificado.js';
+import { abrirPfx, cadeiaConfiavel } from './integracoes/certificado.js';
 import { emailValido } from './integracoes/smtp.js';
 import { exigirXml, lerNfe, lerNfse, lerCancelamentoNfe, lerCancelamentoNfse } from './integracoes/xml.js';
 import { servicosEmitiveis } from './fiscal/servicos.js';
+import { pendenciaDoDono, RESOLVE_DONO } from './automacao/mensagens.js';
 import { sha, aleatorio } from './auth/google.js';
 
 // O Anexo V é resultado do Fator R, não escolha: o PGDAS-D só tem a atividade "sujeita ao Fator R".
@@ -21,12 +22,16 @@ const texto = (v, n, max = 200) => { exigir(typeof v === 'string' && v.trim() &&
 const b64 = (v, n) => { exigir(typeof v === 'string' && v.length < 8e6 && /^[A-Za-z0-9+/=\r\n]+$/.test(v), `${n} inválido`); return Buffer.from(v, 'base64'); };
 const FECHADOS = ['transmitindo', 'incerta', 'transmitida', 'concluida'];
 
-export function criarApi({ db, motor, contas, receita, status, consultar, emSegundoPlano = (p) => p.catch((e) => console.error('[processamento]', e)) }) {
+export function criarApi({ db, motor, contas, receita, status, consultar, raizes = null, emSegundoPlano = (p) => p.catch((e) => console.error('[processamento]', e)) }) {
   const { dados } = motor, rotas = [];
   const r = (metodo, caminho, papeis, f) => rotas.push({ metodo, re: new RegExp('^/api' + caminho.replace(/:(\w+)/g, '(?<$1>[\\w-]+)') + '$'), papeis, f });
   const cliente = (u, id) => { const c = dados.cliente(Number(id)); exigir(c && (u.papel !== 'cliente' || db.um('SELECT 1 FROM acessos_portal WHERE usuario_id = ? AND cliente_id = ?', u.id, c.id)), 'Cliente não encontrado', 404); return c; };
+  // Modo autônomo (MEI e Simples): o dono confere, completa os dados e autoriza os envios da própria empresa.
+  const GERE = [...EQUIPE, 'cliente'], autonoma = (c) => !!c.config.autonomo && ['MEI', 'SIMPLES'].includes(c.regime);
+  const gerir = (u, id) => { const c = cliente(u, id); exigir(u.papel !== 'cliente' || autonoma(c), 'Esta ação é feita pelo escritório', 403); return c; };
+  const TERMO = '2026-12', termo = (u) => ({ versao: TERMO, em: agoraISO(), quem: u.email });
   const jaProcessar = (id) => emSegundoPlano((async () => { await motor.cicloCliente(id); await motor.despachar(); })());
-  const aberto = (c, comp) => { exigirComp(comp); exigir(comp >= c.desde, 'Competência anterior ao início do acompanhamento: use o histórico'); exigir(comp <= hoje().slice(0, 7), 'Competência futura'); const a = db.um('SELECT estado FROM apuracoes WHERE cliente_id = ? AND comp = ?', c.id, comp); exigir(c.regime === 'MEI' || !a || !FECHADOS.includes(a.estado), 'Esta competência já foi declarada. O contador precisa reabri-la.', 409); };
+  const aberto = (c, comp) => { exigirComp(comp); exigir(comp >= c.desde, 'Competência anterior ao início do acompanhamento: use o histórico'); exigir(comp <= hoje().slice(0, 7), 'Competência futura'); const a = db.um('SELECT estado FROM apuracoes WHERE cliente_id = ? AND comp = ?', c.id, comp); exigir(c.regime === 'MEI' || !a || !FECHADOS.includes(a.estado), 'Esta competência já foi declarada. Reabra o mês para corrigir.', 409); };
 
   // IRPJ e CSLL são trimestrais: aceita lançamentos desde o começo do trimestre em que o acompanhamento iniciou.
   const abertoTri = (c, comp) => { exigirComp(comp); const m = Number(c.desde.slice(5)), ini = somarMeses(c.desde, -((m - 1) % 3)); if (comp >= ini && comp < c.desde) return; aberto(c, comp); };
@@ -42,7 +47,7 @@ export function criarApi({ db, motor, contas, receita, status, consultar, emSegu
       meses: intervalo(somarMeses(comp, -5), comp).map((m) => ({ comp: m, valor: soma(g.filter((x) => x.comp === m).map((x) => x.valor)) })), eventos: db.todos('SELECT e.*, c.razao FROM eventos e LEFT JOIN clientes c ON c.id = e.cliente_id ORDER BY e.id DESC LIMIT 12'), ciclo: db.config('ultimo_ciclo') };
   });
   r('GET', '/excecoes', VER, () => db.todos(`SELECT e.*, c.razao, c.cnpj, a.total, a.total_oficial FROM excecoes e JOIN clientes c ON c.id = e.cliente_id LEFT JOIN apuracoes a ON a.cliente_id = e.cliente_id AND a.comp = e.comp WHERE e.resolvida_em IS NULL AND c.ativo = 1 ORDER BY e.aprovavel DESC, CASE e.gravidade WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, e.id`));
-  r('POST', '/excecoes/:id/resolver', EQUIPE, ({ u, p }) => { const e = db.um('SELECT * FROM excecoes WHERE id = ? AND resolvida_em IS NULL', Number(p.id)); exigir(e, 'Pendência não encontrada', 404); exigir(!e.aprovavel, 'Use a aprovação da apuração'); motor.fechar({ id: e.cliente_id }, e.comp, e.codigo, u.email); db.auditar(u.email, 'resolver_pendencia', e.cliente_id, { codigo: e.codigo, comp: e.comp }); return { ok: true }; });
+  r('POST', '/excecoes/:id/resolver', GERE, ({ u, p }) => { const e = db.um('SELECT * FROM excecoes WHERE id = ? AND resolvida_em IS NULL', Number(p.id)); exigir(e, 'Pendência não encontrada', 404); gerir(u, e.cliente_id); exigir(u.papel !== 'cliente' || RESOLVE_DONO.includes(e.codigo), 'Esta pendência se resolve com os dados pedidos', 403); exigir(!e.aprovavel, 'Use a aprovação da apuração'); motor.fechar({ id: e.cliente_id }, e.comp, e.codigo, u.email); db.auditar(u.email, 'resolver_pendencia', e.cliente_id, { codigo: e.codigo, comp: e.comp }); return { ok: true }; });
   r('GET', '/guias', TODOS, ({ u, q }) => db.todos(`SELECT g.id, g.cliente_id, g.comp, g.tipo, g.descricao, g.valor, g.multa, g.juros, g.vencimento, g.pagar_ate, g.linha, g.origem, g.estado, g.arquivo_id, g.enviada_em, g.paga_em, c.razao FROM guias g JOIN clientes c ON c.id = g.cliente_id WHERE g.estado <> 'substituida' AND (? <> 'cliente' OR c.id IN (SELECT cliente_id FROM acessos_portal WHERE usuario_id = ?)) AND (? = '' OR g.comp = ?) ORDER BY g.vencimento DESC, g.id DESC LIMIT 1000`, u.papel, u.id, q.comp || '', q.comp || ''));
   r('GET', '/agenda', VER, ({ q }) => { const mes = exigirComp(q.mes || hoje().slice(0, 7)); return db.todos('SELECT id FROM clientes WHERE ativo = 1').flatMap(({ id }) => { const c = dados.cliente(id); return obrigacoesDoMes({ ...c, temFolha: dados.temFolha(c) }, mes).filter((o) => !ehComp(o.ref) || o.ref >= c.inicio_atividade?.slice(0, 7)).map((o) => ({ ...o, cliente_id: id, razao: c.razao, feito: o.auto && ehComp(o.ref) && o.ref >= c.desde ? !!db.um("SELECT 1 FROM apuracoes WHERE cliente_id = ? AND comp = ? AND estado = 'concluida'", id, o.ref) : null })); }).sort((a, b) => a.prazo.localeCompare(b.prazo)); });
   r('POST', '/ciclo', EQUIPE, ({ u }) => { db.auditar(u.email, 'executar_ciclo'); emSegundoPlano(motor.ciclo()); return { ok: true }; });
@@ -56,21 +61,34 @@ export function criarApi({ db, motor, contas, receita, status, consultar, emSegu
     if (email) portal(id, email, u.email);
     jaProcessar(id); return { id };
   });
+  /** O dono cadastra a própria empresa. Fora da simulação, a prova de que a empresa é dele é o certificado e-CNPJ. */
+  r('POST', '/minha-empresa', ['cliente'], async ({ u, b }) => {
+    exigir(b.aceito === true, 'Leia e aceite as condições'); exigir(db.um('SELECT COUNT(*) n FROM acessos_portal WHERE usuario_id = ?', u.id).n < 10, 'Limite de empresas atingido', 409);
+    const cert = b.pfx ? abrirPfx(b64(b.pfx, 'Certificado'), b.senha) : null; exigir(cert || motor.simulado, 'Envie o certificado digital da empresa: ele prova que ela é sua');
+    if (!motor.simulado) { exigir(raizes, 'O cadastro pelo dono ainda não foi liberado neste servidor', 409); exigir(cadeiaConfiavel(cert.cert, raizes), 'Este certificado não foi reconhecido como emitido pela ICP-Brasil'); } const email = b.email ? String(b.email).trim().toLowerCase() : u.email;
+    const id = await motor.cadastrar({ cnpj: b.cnpj, email, certificado: cert, autonomo: { usuario: u.id, termo: termo(u) } }, u.email); db.auditar(u.email, 'aceitar_termo', id, { versao: TERMO }); jaProcessar(id); return { id };
+  });
   function portal(id, email, quem) {
     exigir(emailValido(email), 'E-mail inválido'); const x = db.um('SELECT * FROM usuarios WHERE email = ?', email); exigir(!x || x.papel === 'cliente', 'Este e-mail é de alguém da equipe, que já vê todos os clientes', 409);
     db.tx(() => { const uid = x?.id ?? contas.criar({ email, papel: 'cliente' }, quem); db.rodar('INSERT OR IGNORE INTO acessos_portal VALUES (?,?)', uid, id); db.auditar(quem, 'liberar_portal', id, { email }); });
   }
   r('GET', '/clientes/:id', TODOS, ({ u, p }) => {
     const c = cliente(u, p.id), eu = u.papel === 'cliente', x = db.um('SELECT titular, valido_ate FROM certificados WHERE cliente_id = ?', c.id), fim = hoje().slice(0, 7);
-    const meses = intervalo(c.desde, fim).reverse().slice(0, 24).map((comp) => { const m = dados.mes(c.id, comp), a = db.um('SELECT estado, total, total_oficial, declaracao_id, resultado, aprovada_por FROM apuracoes WHERE cliente_id = ? AND comp = ?', c.id, comp), g = dados.documentos(c, comp); return { comp, confirmada: !!m?.confirmada, por: m?.confirmada_por, folha: m?.folha ?? null, receita: soma(g.map((y) => y.valor)), grupos: g, estado: a?.estado || 'aberta', total: a?.total_oficial ?? a?.total ?? null, nosso: a?.total ?? null, oficial: a?.total_oficial ?? null, declaracao: a?.declaracao_id, folhaUsada: dados.fechado(c, comp)?.folha ?? null, resultado: a?.resultado && !eu ? JSON.parse(a.resultado) : null, aprovada_por: a?.aprovada_por }; });
+    const meses = intervalo(c.desde, fim).reverse().slice(0, 24).map((comp) => { const m = dados.mes(c.id, comp), a = db.um('SELECT estado, total, total_oficial, declaracao_id, resultado, aprovada_por FROM apuracoes WHERE cliente_id = ? AND comp = ?', c.id, comp), g = dados.documentos(c, comp); return { comp, confirmada: !!m?.confirmada, por: m?.confirmada_por, folha: m?.folha ?? null, receita: soma(g.map((y) => y.valor)), grupos: g, estado: a?.estado || 'aberta', total: a?.total_oficial ?? a?.total ?? null, nosso: a?.total ?? null, oficial: a?.total_oficial ?? null, declaracao: a?.declaracao_id, folhaUsada: dados.fechado(c, comp)?.folha ?? null, resultado: a?.resultado && (!eu || autonoma(c)) ? JSON.parse(a.resultado) : null, aprovada_por: a?.aprovada_por }; });
     const base = { id: c.id, cnpj: c.cnpj, razao: c.razao, municipio: c.municipio, uf: c.uf, regime: c.regime, email: c.email, desde: c.desde, meses, guias: db.todos("SELECT id, comp, tipo, descricao, valor, multa, juros, vencimento, pagar_ate, linha, origem, estado, arquivo_id, enviada_em, paga_em FROM guias WHERE cliente_id = ? AND estado <> 'substituida' ORDER BY vencimento DESC, id DESC", c.id), arquivos: db.todos('SELECT id, comp, tipo, nome, criado_em FROM arquivos WHERE cliente_id = ? ORDER BY id DESC LIMIT 200', c.id) };
-    if (eu) return { ...base, aConfirmar: meses.filter((m) => m.comp < fim && !m.confirmada && c.regime !== 'MEI').map((m) => m.comp) };
-    const hist = c.inicio_atividade ? intervalo([somarMeses(c.desde, -13), `${Number(c.desde.slice(0, 4)) - 1}-01`].sort()[0], somarMeses(c.desde, -1)).filter((m) => m >= c.inicio_atividade.slice(0, 7)) : [];
-    return { ...base, ...Object.fromEntries(['fantasia', 'inicio_atividade', 'cnae', 'cnae_descricao', 'cnaes', 'situacao_cadastral', 'ativo', 'modo', 'classificacao_ok', 'primeira_ok', 'acesso', 'acesso_em', 'acesso_erro', 'config', 'sinc_nfse_em'].map((k) => [k, c[k]])), certificado: x, historico: hist.map((m) => ({ comp: m, ...dados.fechado(c, m) })), faltando: dados.mesesFaltando(c, compAnterior() < c.desde ? c.desde : compAnterior()),
+    const hist = c.inicio_atividade ? intervalo([somarMeses(c.desde, -13), `${Number(c.desde.slice(0, 4)) - 1}-01`].sort()[0], somarMeses(c.desde, -1)).filter((m) => m >= c.inicio_atividade.slice(0, 7)) : [], historico = hist.map((m) => ({ comp: m, ...dados.fechado(c, m) })), faltando = dados.mesesFaltando(c, compAnterior() < c.desde ? c.desde : compAnterior());
+    if (eu) {
+      const d = { ...base, autonomo: autonoma(c), aConfirmar: meses.filter((m) => m.comp < fim && !m.confirmada && c.regime !== 'MEI').map((m) => m.comp) }; if (!d.autonomo) return d;
+      return { ...d, historico, faltando, certificado: x, cnae: c.cnae, cnae_descricao: c.cnae_descricao, inicio_atividade: c.inicio_atividade, modo: c.modo, classificacao_ok: c.classificacao_ok, termo: !!c.config.termo, config: Object.fromEntries(['anexo', 'tratamentos', 'mei', 'caminhoneiro', 'semFolha', 'ibsCbsFora', 'fonteCompleta', 'nota'].map((k) => [k, c.config[k]])), folha: null,
+        pendencias: db.todos('SELECT * FROM excecoes WHERE cliente_id = ? AND resolvida_em IS NULL ORDER BY aprovavel DESC, comp, id', c.id).map(pendenciaDoDono) };
+    }
+    return { ...base, ...Object.fromEntries(['fantasia', 'inicio_atividade', 'cnae', 'cnae_descricao', 'cnaes', 'situacao_cadastral', 'ativo', 'modo', 'classificacao_ok', 'primeira_ok', 'acesso', 'acesso_em', 'acesso_erro', 'config', 'sinc_nfse_em'].map((k) => [k, c[k]])), certificado: x, historico, faltando,
       excecoes: db.todos('SELECT * FROM excecoes WHERE cliente_id = ? AND resolvida_em IS NULL ORDER BY aprovavel DESC, id', c.id), eventos: db.todos('SELECT * FROM eventos WHERE cliente_id = ? ORDER BY id DESC LIMIT 60', c.id), envios: db.todos('SELECT id, destino, assunto, estado, erro, criado_em, enviado_em FROM envios WHERE cliente_id = ? ORDER BY id DESC LIMIT 40', c.id),
       pessoas: db.todos('SELECT * FROM pessoas WHERE cliente_id = ? ORDER BY ate IS NOT NULL, nome', c.id), folha: dados.folha(c, compAnterior()), lancamentos: db.todos('SELECT * FROM lancamentos WHERE cliente_id = ? ORDER BY comp DESC, id DESC LIMIT 200', c.id), tokens: db.todos('SELECT substr(id_hash,1,12) id, nome, criado_em, usado_em FROM tokens_api WHERE cliente_id = ?', c.id), acessos: db.todos('SELECT u.id, u.email, u.vinculado_em FROM acessos_portal a JOIN usuarios u ON u.id = a.usuario_id WHERE a.cliente_id = ?', c.id) };
   });
-  r('PATCH', '/clientes/:id', EQUIPE, ({ u, p, b }) => {
+  const DO_DONO = ['email', 'modo', 'config', 'classificacao_ok', 'tentarAcesso', 'inicio_atividade'], CONFIG_DONO = ['anexo', 'tratamentos', 'mei', 'caminhoneiro', 'semFolha', 'ibsCbsFora', 'fonteCompleta'];
+  r('PATCH', '/clientes/:id', GERE, ({ u, p, b }) => {
+    if (u.papel === 'cliente') { gerir(u, p.id); exigir(Object.keys(b).every((k) => DO_DONO.includes(k)) && Object.keys(b.config || {}).every((k) => CONFIG_DONO.includes(k)), 'Este dado só o escritório altera', 403); }
     const c = cliente(u, p.id), s = {}, cfg = { ...c.config }, um = (k, l) => { exigir(l.includes(b[k]), `${k} inválido`); s[k] = b[k]; };
     if (b.email !== undefined) { exigir(emailValido(b.email), 'E-mail inválido'); s.email = b.email.trim().toLowerCase(); }
     if (b.regime !== undefined) um('regime', ['MEI', 'SIMPLES', 'PRESUMIDO', 'REAL']);
@@ -88,6 +106,7 @@ export function criarApi({ db, motor, contas, receita, status, consultar, emSegu
     for (const n of ['caminhoneiro', 'semFolha', 'ibsCbsFora', 'fonteCompleta']) if (k[n] !== undefined) cfg[n] = !!k[n];
     for (const [n, max] of [['issAliquota', 5], ['rat', 6], ['terceiros', 10]]) if (k[n] !== undefined) { exigir(typeof k[n] === 'number' && k[n] >= 0 && k[n] <= max, `${n} inválido`); cfg[n] = k[n]; }
     for (const n of ['prejuizo', 'baseNegativa']) if (k[n] !== undefined) cfg[n] = cent(k[n], n);
+    if (k.autonomo !== undefined) { exigir(!k.autonomo || ['MEI', 'SIMPLES'].includes(s.regime || c.regime), 'O modo autônomo atende só MEI e Simples Nacional'); cfg.autonomo = !!k.autonomo; }
     exigir(!cfg.fonteCompleta || db.um('SELECT 1 FROM certificados WHERE cliente_id = ?', c.id), 'Dispensar a confirmação exige o certificado do cliente, para buscar as notas de serviço');
     if (b.classificacao_ok !== undefined) s.classificacao_ok = b.classificacao_ok ? 1 : 0;
     s.config = JSON.stringify(cfg);
@@ -102,7 +121,7 @@ export function criarApi({ db, motor, contas, receita, status, consultar, emSegu
   // ---------- faturamento ----------
   /** Informa a receita sem nota importada (substitui o que foi informado antes) e confirma o mês. */
   r('POST', '/clientes/:id/receita', [...EQUIPE, 'cliente'], ({ u, p, b }) => {
-    const c = cliente(u, p.id), eq = u.papel !== 'cliente'; aberto(c, b.comp); exigir(b.comp < hoje().slice(0, 7), 'Confirme o faturamento depois que o mês terminar');
+    const c = cliente(u, p.id), eq = u.papel !== 'cliente' || autonoma(c); aberto(c, b.comp); exigir(b.comp < hoje().slice(0, 7), 'Confirme o faturamento depois que o mês terminar');
     const linhas = Array.isArray(b.linhas) ? b.linhas : []; exigir(linhas.length <= 20, 'Linhas demais');
     const limpas = linhas.filter((l) => l.valor).map((l) => { cent(l.valor); exigir(['interno', 'externo'].includes(l.mercado || 'interno'), 'Mercado inválido'); if (eq && l.anexo) exigir(ANEXOS.includes(l.anexo), 'Anexo inválido'); if (eq && l.tratamentos) exigir(l.tratamentos.every((t) => TRATAMENTOS.includes(t)), 'Tratamento inválido'); return { valor: l.valor, mercado: l.mercado || 'interno', anexo: eq ? l.anexo || null : null, tratamentos: eq ? l.tratamentos || [] : [] }; });
     db.tx(() => {
@@ -114,13 +133,13 @@ export function criarApi({ db, motor, contas, receita, status, consultar, emSegu
     jaProcessar(c.id); return { ok: true };
   });
   /** Folha de um mês (salários, encargos e pró-labore), para o Fator R. Só afeta os meses seguintes, por isso vale até para mês já declarado. */
-  r('POST', '/clientes/:id/folha', EQUIPE, ({ u, p, b }) => {
-    const c = cliente(u, p.id); exigirComp(b.comp); exigir(b.comp <= hoje().slice(0, 7), 'Competência futura'); cent(b.valor, 'Folha');
+  r('POST', '/clientes/:id/folha', GERE, ({ u, p, b }) => {
+    const c = gerir(u, p.id); exigirComp(b.comp); exigir(b.comp <= hoje().slice(0, 7), 'Competência futura'); cent(b.valor, 'Folha');
     db.tx(() => { db.rodar('INSERT INTO competencias (cliente_id, comp, folha) VALUES (?,?,?) ON CONFLICT (cliente_id, comp) DO UPDATE SET folha = excluded.folha', c.id, b.comp, b.valor); db.auditar(u.email, 'informar_folha', c.id, { comp: b.comp, valor: b.valor }); });
     jaProcessar(c.id); return { ok: true };
   });
-  r('POST', '/clientes/:id/historico', EQUIPE, ({ u, p, b }) => {
-    const c = cliente(u, p.id); exigir(Array.isArray(b.meses) && b.meses.length <= 60, 'Histórico inválido');
+  r('POST', '/clientes/:id/historico', GERE, ({ u, p, b }) => {
+    const c = gerir(u, p.id); exigir(Array.isArray(b.meses) && b.meses.length <= 60, 'Histórico inválido');
     db.tx(() => { for (const m of b.meses) { exigirComp(m.comp); exigir(m.comp < c.desde, `${m.comp}: use a confirmação de faturamento`); db.rodar('INSERT INTO competencias (cliente_id, comp, interno, externo, folha, confirmada, confirmada_por, confirmada_em) VALUES (?,?,?,?,?,1,?,?) ON CONFLICT (cliente_id, comp) DO UPDATE SET interno = excluded.interno, externo = excluded.externo, folha = excluded.folha, confirmada_por = excluded.confirmada_por, confirmada_em = excluded.confirmada_em', c.id, m.comp, cent(m.interno, m.comp), cent(m.externo || 0, m.comp), m.folha == null ? null : cent(m.folha, 'Folha'), u.email, agoraISO()); } db.auditar(u.email, 'gravar_historico', c.id, { meses: b.meses.length }); });
     jaProcessar(c.id); return { ok: true };
   });
@@ -165,12 +184,12 @@ export function criarApi({ db, motor, contas, receita, status, consultar, emSegu
   r('DELETE', '/clientes/:id/lancamentos/:lid', EQUIPE, ({ u, p }) => { const c = cliente(u, p.id), l = db.um('SELECT * FROM lancamentos WHERE id = ? AND cliente_id = ?', Number(p.lid), c.id); exigir(l, 'Lançamento não encontrado', 404); abertoTri(c, l.comp); db.rodar('DELETE FROM lancamentos WHERE id = ?', l.id); db.auditar(u.email, 'apagar_lancamento', c.id, l); jaProcessar(c.id); return { ok: true }; });
 
   // ---------- apuração, guias e arquivos ----------
-  r('POST', '/clientes/:id/apuracoes/:comp/aprovar', EQUIPE, ({ u, p, b }) => { const c = cliente(u, p.id); motor.aprovar(c.id, exigirComp(p.comp), b.total, u.email); jaProcessar(c.id); return { ok: true }; });
-  r('POST', '/clientes/:id/apuracoes/:comp/reabrir', EQUIPE, ({ u, p }) => { const c = cliente(u, p.id); motor.reabrir(c.id, exigirComp(p.comp), u.email); return { ok: true }; });
-  r('POST', '/clientes/:id/processar', EQUIPE, async ({ u, p }) => { const c = cliente(u, p.id); await motor.cicloCliente(c.id); await motor.despachar(); return { ok: true }; });
+  r('POST', '/clientes/:id/apuracoes/:comp/aprovar', GERE, ({ u, p, b }) => { const c = gerir(u, p.id); if (u.papel === 'cliente' && !c.config.termo) { exigir(b.aceito === true, 'Leia e aceite as condições'); db.rodar("UPDATE clientes SET config = json_set(config, '$.termo', json(?)) WHERE id = ?", JSON.stringify(termo(u)), c.id); db.auditar(u.email, 'aceitar_termo', c.id, { versao: TERMO }); } motor.aprovar(c.id, exigirComp(p.comp), b.total, u.email); jaProcessar(c.id); return { ok: true }; });
+  r('POST', '/clientes/:id/apuracoes/:comp/reabrir', GERE, ({ u, p }) => { const c = gerir(u, p.id); motor.reabrir(c.id, exigirComp(p.comp), u.email); return { ok: true }; });
+  r('POST', '/clientes/:id/processar', GERE, async ({ u, p }) => { const c = gerir(u, p.id); await motor.cicloCliente(c.id); await motor.despachar(); return { ok: true }; });
   r('GET', '/clientes/:id/situacao-fiscal', EQUIPE, async ({ u, p }) => { const c = cliente(u, p.id), pdf = await receita.situacaoFiscal(c); return { arquivo: motor.arquivo(c, null, 'SITUACAO_FISCAL', `SituacaoFiscal_${c.cnpj}_${hoje()}.pdf`, pdf) }; });
   const guia = (u, id) => { const g = db.um('SELECT * FROM guias WHERE id = ?', Number(id)); exigir(g, 'Guia não encontrada', 404); cliente(u, g.cliente_id); return g; };
-  r('POST', '/guias/:id/pagar', EQUIPE, ({ u, p }) => { const g = guia(u, p.id); exigir(['emitida', 'enviada'].includes(g.estado), 'A guia não está em aberto', 409); motor.pagar(g.id, u.email); db.auditar(u.email, 'marcar_paga', g.cliente_id, { guia: g.id }); return { ok: true }; });
+  r('POST', '/guias/:id/pagar', GERE, ({ u, p }) => { const g = guia(u, p.id); gerir(u, g.cliente_id); exigir(['emitida', 'enviada'].includes(g.estado), 'A guia não está em aberto', 409); motor.pagar(g.id, u.email); db.auditar(u.email, 'marcar_paga', g.cliente_id, { guia: g.id }); return { ok: true }; });
   r('POST', '/guias/:id/reenviar', EQUIPE, async ({ u, p }) => { const g = guia(u, p.id); exigir(['emitida', 'enviada'].includes(g.estado), 'A guia não está em aberto', 409); exigir(motor.enviarGuia(dados.cliente(g.cliente_id), g.id, ':' + aleatorio().slice(0, 8)), 'Informe o e-mail do cliente'); await motor.despachar(); return { ok: true }; });
   /** Guia obtida fora da plataforma (ISS, ICMS, FGTS, CBS/IBS): entra no mesmo fluxo de envio e lembrete. */
   r('POST', '/clientes/:id/guias', EQUIPE, async ({ u, p, b }) => {
@@ -182,7 +201,7 @@ export function criarApi({ db, motor, contas, receita, status, consultar, emSegu
 
   // ---------- administração ----------
   r('GET', '/usuarios', ['admin'], () => db.todos('SELECT id, email, nome, papel, ativo, vinculado_em, criado_em FROM usuarios ORDER BY papel, email'));
-  r('POST', '/usuarios', ['admin'], ({ u, b }) => { exigir(emailValido(b.email), 'E-mail inválido'); exigir(['admin', 'contador', 'leitor'].includes(b.papel), 'Papel inválido'); return { id: contas.criar({ email: b.email, papel: b.papel }, u.email) }; });
+  r('POST', '/usuarios', ['admin'], ({ u, b }) => { exigir(emailValido(b.email), 'E-mail inválido'); exigir(TODOS.includes(b.papel), 'Papel inválido'); return { id: contas.criar({ email: b.email, papel: b.papel }, u.email) }; });
   r('PATCH', '/usuarios/:id', ['admin'], ({ u, p, b }) => { exigir(b.papel === undefined || TODOS.includes(b.papel), 'Papel inválido'); contas.alterar(Number(p.id), { papel: b.papel, ativo: b.ativo }, u.email); return { ok: true }; });
   r('POST', '/usuarios/:id/desvincular', ['admin'], ({ u, p }) => { contas.desvincular(Number(p.id), u.email); return { ok: true }; });
   r('GET', '/auditoria', ['admin'], () => db.todos('SELECT a.*, c.razao FROM auditoria a LEFT JOIN clientes c ON c.id = a.cliente_id ORDER BY a.id DESC LIMIT 300'));
