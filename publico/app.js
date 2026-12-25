@@ -286,7 +286,7 @@ async function rota() {
 }
 function lateral() {
   const link = (p, t) => { const a = h('a', { href: '#/' + p }, t); a.dataset.p = p; return a; };
-  return h('nav.lado', { 'aria-label': 'Principal' }, h('div.marca', h('img', { src: '/icone.svg', alt: '', width: 28, height: 28 }), h('span', 'Contador Virtual')), eu.papel === 'cliente' ? link('', 'Minha empresa') : (eu.unica ? menuUnica() : MENU).filter((m) => !m[3] || eu.papel === 'admin').map((m) => link(m[0], m[1])), h('div.conta', h('span', eu.email), h('button.peq', { onclick: async () => { await api('POST', '/auth/sair').catch(() => {}); location.href = '/entrar'; } }, 'Sair')));
+  return h('nav.lado', { 'aria-label': 'Principal' }, h('div.marca', h('img', { src: '/icone.svg', alt: '', width: 28, height: 28 }), h('span', 'Contador-pessoal')), eu.papel === 'cliente' ? link('', 'Minha empresa') : (eu.unica ? menuUnica() : MENU).filter((m) => !m[3] || eu.papel === 'admin').map((m) => link(m[0], m[1])), h('div.conta', h('span', eu.email), h('button.peq', { onclick: async () => { await api('POST', '/auth/sair').catch(() => {}); location.href = '/entrar'; } }, 'Sair')));
 }
 async function iniciar() {
   eu = await api('GET', '/eu'); editar = ['admin', 'contador'].includes(eu.papel);

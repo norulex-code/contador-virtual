@@ -23,7 +23,7 @@ export async function consultarCnpj(cnpj) {
   const erros = [];
   for (const [url, ler] of [[`https://brasilapi.com.br/api/cnpj/v1/${cnpj}`, deBrasilApi], [`https://publica.cnpj.ws/cnpj/${cnpj}`, deCnpjWs]]) {
     try {
-      const r = await pedir(url, { limite: 15_000, cabecalhos: { 'user-agent': 'contador-virtual' } });
+      const r = await pedir(url, { limite: 15_000, cabecalhos: { 'user-agent': 'contador-pessoal' } });
       if (r.status === 404) { erros.push('não encontrado'); continue; }
       const j = json(r.corpo);
       if (r.status === 200 && j?.razao_social) return ler(j);

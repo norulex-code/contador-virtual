@@ -33,11 +33,11 @@ export function criarSmtp({ host, porta = 587, usuario, senha, de, nomeDe, respo
     const resp = () => new Promise((ok, erro) => { espera = { ok, erro }; });
     const cmd = async (linha, codigo) => { const r = resp(); if (linha != null) s.write(linha + '\r\n'); const [c, t] = await r; if (c !== codigo) throw new Error(`SMTP recusou (${c}): ${t.trim().slice(0, 200)}`); return t; };
     try {
-      await cmd(null, 220); await cmd('EHLO contador-virtual', 250);
+      await cmd(null, 220); await cmd('EHLO contador-pessoal', 250);
       if (!direto) {
         await cmd('STARTTLS', 220); s.removeAllListeners();
         s = tls.connect({ ...opt, socket: s }); await new Promise((ok, erro) => { s.once('secureConnect', ok); s.once('error', erro); }); ligar();
-        await cmd('EHLO contador-virtual', 250);
+        await cmd('EHLO contador-pessoal', 250);
       }
       if (usuario) await cmd('AUTH PLAIN ' + Buffer.from(`\0${usuario}\0${senha}`).toString('base64'), 235);
       await cmd(`MAIL FROM:<${de}>`, 250); await cmd(`RCPT TO:<${msg.para}>`, 250); await cmd('DATA', 354);

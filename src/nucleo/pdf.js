@@ -20,7 +20,7 @@ export function criarPdf({ titulo, marca }) {
     regua() { ops.push(`0.8 0.83 0.87 RG 0.7 w 50 ${y + 6} m 545 ${y + 6} l S`); y -= 8; return api; },
     espaco(n = 8) { y -= n; return api; },
     fim() {
-      const o = ['', '<< /Type /Catalog /Pages 2 0 R >>', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>', `<< /Title (${esc(titulo)}) /Producer (Contador Virtual) >>`], ids = [];
+      const o = ['', '<< /Type /Catalog /Pages 2 0 R >>', '', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>', '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>', `<< /Title (${esc(titulo)}) /Producer (Contador-pessoal) >>`], ids = [];
       paginas.forEach((p) => { const s = p.join('\n'), i = o.length; ids.push(i); o.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /R 3 0 R /B 4 0 R >> >> /Contents ${i + 1} 0 R >>`, `<< /Length ${Buffer.byteLength(s, 'latin1')} >>\nstream\n${s}\nendstream`); });
       o[2] = `<< /Type /Pages /Kids [${ids.map((i) => i + ' 0 R').join(' ')}] /Count ${ids.length} >>`;
       let s = '%PDF-1.4\n'; const pos = [];

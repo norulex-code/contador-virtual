@@ -107,7 +107,7 @@ export function montar(cfg, { consultar = consultarCnpj, chaves = criarChaves(),
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const cfg = carregarConfig(), { servidor, motor, db } = montar(cfg);
-    servidor.listen(cfg.porta, cfg.host, () => console.log(`Contador Virtual (${cfg.ambiente}) em ${cfg.origem}, porta ${cfg.porta}`));
+    servidor.listen(cfg.porta, cfg.host, () => console.log(`Contador-pessoal (${cfg.ambiente}) em ${cfg.origem}, porta ${cfg.porta}`));
     const rodar = () => motor.ciclo().then((r) => console.log('[ciclo]', JSON.stringify(r)), (e) => console.error('[ciclo]', e)); setTimeout(rodar, 5000); const t = setInterval(rodar, cfg.intervalo * 60e3);
     for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => { clearInterval(t); servidor.close(() => { db.fechar(); process.exit(0); }); setTimeout(() => process.exit(0), 10_000).unref(); });
   } catch (e) { console.error(e.configuracao ? e.message : e); process.exit(1); }

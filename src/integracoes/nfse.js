@@ -3,7 +3,7 @@
 import zlib from 'node:zlib';
 import { createHash, createSign, X509Certificate } from 'node:crypto';
 import { pedir as pedirHttp, json } from './http.js';
-const NS = 'http://www.sped.fazenda.gov.br/nfse', DS = 'http://www.w3.org/2000/09/xmldsig#', C14N = 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315', APP = 'ContadorVirtual-1.0';
+const NS = 'http://www.sped.fazenda.gov.br/nfse', DS = 'http://www.w3.org/2000/09/xmldsig#', C14N = 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315', APP = 'ContadorPessoal-1.0';
 const BASES = { teste: 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional', producao: 'https://sefin.nfse.gov.br/SefinNacional', 'producao-1.02': 'https://sefin.nfse.gov.br/v2' };
 /** Uma linha só, sem caracteres que o XML ou o emissor nacional recusam. */
 export const limpo = (s, max = 2000) => [...String(s ?? '').normalize('NFC').replace(/[\s\u00a0]+/g, ' ').replace(/[^\x20-\x7e\u00a1-\u2fff\u3000-\ud7ff\uf900-\ufffd]/g, '').trim()].slice(0, max).join('').trim();

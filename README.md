@@ -1,4 +1,4 @@
-# Contador Virtual
+# Contador-pessoal
 
 Cadastre o cliente pelo CNPJ ou pelo certificado digital A1. A plataforma busca o cadastro, reúne o faturamento, apura os tributos, confere com a Receita, transmite o PGDAS-D, emite as guias oficiais e as notas de serviço, envia ao cliente por e-mail, lembra do vencimento e acompanha o pagamento.
 
