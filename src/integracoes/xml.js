@@ -11,7 +11,7 @@ export function lerNfse(xml, chave) {
   if (!valor) return null;
   const emit = doc(tag(xml, 'emit')) || doc(tag(dps, 'prest'));
   return { tipo: 'NFSE', chave: chave || /<infNFSe[^>]*Id="NFS(\d+)"/.exec(xml)?.[1], emitente: emit, numero: val(xml, 'nNFSe'), data: val(dps, 'dCompet').slice(0, 10), comp: val(dps, 'dCompet').slice(0, 7),
-    tomador: val(tag(dps, 'toma'), 'xNome') || null, descricao: val(dps, 'xDescServ').slice(0, 300), valor: centavos(valor), mercado: val(dps, 'tribISSQN') === '3' ? 'externo' : 'interno', issRetido: /^[23]$/.test(val(dps, 'tpRetISSQN')) };
+    tomador: val(tag(dps, 'toma'), 'xNome') || null, tomador_doc: doc(tag(dps, 'toma')) || null, descricao: val(dps, 'xDescServ').slice(0, 300), valor: centavos(valor), mercado: val(dps, 'tribISSQN') === '3' ? 'externo' : 'interno', issRetido: /^[23]$/.test(val(dps, 'tpRetISSQN')) };
 }
 export const lerCancelamentoNfse = (xml) => (/<e10(1101|5102)[ >]/.test(xml) ? val(xml, 'chNFSe') : null);
 
@@ -31,7 +31,7 @@ export function lerNfe(xml) {
     if (csosn === '500' || (csosn === '60' && val(tag(it, 'ICMS'), 'CST') === '60')) st += v; else normal += v;
   }
   const aut = tag(xml, 'infProt');
-  return { tipo: val(ide, 'mod') === '65' ? 'NFCE' : 'NFE', chave, emitente: doc(tag(inf, 'emit')), numero: val(ide, 'nNF'), data: val(ide, 'dhEmi').slice(0, 10), comp: val(ide, 'dhEmi').slice(0, 7), tomador: val(tag(inf, 'dest'), 'xNome') || null,
+  return { tipo: val(ide, 'mod') === '65' ? 'NFCE' : 'NFE', chave, emitente: doc(tag(inf, 'emit')), numero: val(ide, 'nNF'), data: val(ide, 'dhEmi').slice(0, 10), comp: val(ide, 'dhEmi').slice(0, 7), tomador: val(tag(inf, 'dest'), 'xNome') || null, tomador_doc: doc(tag(inf, 'dest')) || null,
     saida: val(ide, 'tpNF') === '1', finalidade: val(ide, 'finNFe'), autorizada: val(aut, 'cStat') === '100', producao: val(ide, 'tpAmb') === '1', normal, st, ignorado, exterior: val(ide, 'idDest') === '3' };
 }
 export const lerCancelamentoNfe = (xml) => (val(xml, 'tpEvento') === '110111' ? val(xml, 'chNFe') : null);

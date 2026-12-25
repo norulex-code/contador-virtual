@@ -209,17 +209,23 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
   // ---------- rotinas diárias ----------
   const cofreDe = (cnpj) => { const x = db.um('SELECT * FROM certificados WHERE cnpj = ?', cnpj); return x && { ...JSON.parse(cofre.abrir(x.cofre, `cert:${x.cliente_id}`)), cnpj: x.cnpj, titular: x.titular, valido_ate: x.valido_ate }; };
   function gravarDocumento(c, d, origem) {
-    const r = db.rodar(`INSERT OR IGNORE INTO documentos (cliente_id, comp, tipo, chave, numero, data, tomador, descricao, valor, anexo, mercado, tratamentos, origem, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      c.id, d.comp, d.tipo, d.chave, d.numero || null, d.data || null, d.tomador || null, d.descricao || null, d.valor, d.anexo || null, d.mercado || 'interno', JSON.stringify(d.tratamentos || []), origem, agoraISO());
+    const r = db.rodar(`INSERT OR IGNORE INTO documentos (cliente_id, comp, tipo, chave, numero, data, tomador, tomador_doc, descricao, valor, anexo, mercado, tratamentos, origem, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      c.id, d.comp, d.tipo, d.chave, d.numero || null, d.data || null, d.tomador || null, d.tomador_doc || null, d.descricao || null, d.valor, d.anexo || null, d.mercado || 'interno', JSON.stringify(d.tratamentos || []), origem, agoraISO());
     if (r.changes) aposMudanca(c, d.comp);
     return r.changes > 0;
+  }
+  /** Nota de antes do acompanhamento: fica só no resumo por cliente. A nota em XML substitui a mesma nota digitada. */
+  function gravarAnterior(c, d, manual = false) {
+    if (db.um("SELECT 1 FROM documentos WHERE cliente_id = ? AND chave IN (?, ? || '-ST')", c.id, d.chave, d.chave)) return false;
+    if (!manual) db.rodar('DELETE FROM notas_anteriores WHERE cliente_id = ? AND manual = 1 AND numero = ? AND substr(comp, 1, 4) = ? AND valor = ?', c.id, d.numero || '', d.comp.slice(0, 4), d.valor);
+    return db.rodar('INSERT OR IGNORE INTO notas_anteriores (cliente_id, comp, chave, numero, data, tomador, tomador_doc, descricao, valor, manual, criado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?)', c.id, d.comp, d.chave, d.numero || null, d.data || null, d.tomador || null, d.tomador_doc || null, d.descricao || null, d.valor, manual ? 1 : 0, agoraISO()).changes > 0;
   }
   /** Nota nova ou cancelada depois da entrega: avisa que pode ser preciso retificar. */
   function aposMudanca(c, comp) {
     const a = db.um('SELECT estado FROM apuracoes WHERE cliente_id = ? AND comp = ?', c.id, comp);
     if (a && ['transmitida', 'concluida', 'transmitindo', 'incerta'].includes(a.estado) && c.regime !== 'MEI') abrir(c, comp, 'SITUACAO', 'As notas mudaram depois da apuração', 'Uma nota foi incluída ou cancelada depois da entrega. Confira se é preciso retificar.', { gravidade: 'alta' });
   }
-  function cancelar(c, chave) { db.rodar("UPDATE notas SET estado = 'cancelada', cancelada_em = ? WHERE cliente_id = ? AND chave = ? AND estado IN ('emitida','cancelando')", agoraISO(), c.id, chave); const d = db.um('SELECT * FROM documentos WHERE cliente_id = ? AND chave = ? AND cancelado = 0', c.id, chave); if (!d) return false; db.rodar('UPDATE documentos SET cancelado = 1 WHERE id = ?', d.id); aposMudanca(c, d.comp); return true; }
+  function cancelar(c, chave) { db.rodar("UPDATE notas SET estado = 'cancelada', cancelada_em = ? WHERE cliente_id = ? AND chave = ? AND estado IN ('emitida','cancelando')", agoraISO(), c.id, chave); const antiga = db.rodar('UPDATE notas_anteriores SET cancelado = 1 WHERE cliente_id = ? AND chave = ? AND cancelado = 0', c.id, chave).changes > 0; const d = db.um('SELECT * FROM documentos WHERE cliente_id = ? AND chave = ? AND cancelado = 0', c.id, chave); if (!d) return antiga; db.rodar('UPDATE documentos SET cancelado = 1 WHERE id = ?', d.id); aposMudanca(c, d.comp); return true; }
 
   async function sincronizarNfse(id, forcar = false) {
     const c = dados.cliente(id), x = cofreDe(c.cnpj);
@@ -232,7 +238,7 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
         const ultimo = Math.max(nsu, ...l.map((d) => d.nsu));
         db.tx(() => {
           for (const d of l) {
-            if (d.tipo === 'NFSE') { const nf = lerNfse(d.xml, d.chave); if (nf?.emitente === c.cnpj && nf.comp >= c.desde && gravarDocumento(c, { ...nf, tratamentos: nf.issRetido ? ['ISS_RETIDO'] : [] }, 'NFS-e nacional')) n++; }
+            if (d.tipo === 'NFSE') { const nf = lerNfse(d.xml, d.chave); if (nf?.emitente === c.cnpj && nf.comp < c.desde) gravarAnterior(c, nf); else if (nf?.emitente === c.cnpj && gravarDocumento(c, { ...nf, tratamentos: nf.issRetido ? ['ISS_RETIDO'] : [] }, 'NFS-e nacional')) n++; }
             else { const k = lerCancelamentoNfse(d.xml); if (k) cancelar(c, k); }
           }
           db.rodar('UPDATE clientes SET nsu_nfse = ? WHERE id = ?', ultimo, id);
@@ -359,7 +365,7 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
     const ret = c.regime === 'SIMPLES' && a.declaracao_id ? 1 : 0;
     db.tx(() => { db.rodar("UPDATE apuracoes SET estado = 'aberta', hash = NULL, aprovada_por = NULL, aprovada_total = NULL, retificar = ? WHERE id = ?", ret, a.id); if (c.regime !== 'SIMPLES') db.rodar("UPDATE guias SET estado = 'substituida' WHERE cliente_id = ? AND comp = ? AND tipo <> 'INSS' AND estado IN ('emitida','enviada')", id, comp); fechar(c, comp, 'SITUACAO', quem); db.auditar(quem, 'reabrir_apuracao', id, { comp, retificar: !!ret }); db.evento(id, comp, 'reabertura', `Competência reaberta por ${quem}${ret ? ' para retificação' : ''}`); });
   }
-  const api = { dados, processar, ciclo, cicloCliente, cadastrar, guardarCertificado, aprovar, reabrir, confirmar, gravarDocumento, cancelar, aposMudanca, sincronizarNfse, despachar: enviarFila, enviarGuia, gravarGuia, pagar, fechar, abrir, arquivo, cofreDe, simulado, escritorio };
+  const api = { dados, processar, ciclo, cicloCliente, cadastrar, guardarCertificado, aprovar, reabrir, confirmar, gravarDocumento, gravarAnterior, cancelar, aposMudanca, sincronizarNfse, despachar: enviarFila, enviarGuia, gravarGuia, pagar, fechar, abrir, arquivo, cofreDe, simulado, escritorio };
   api.notas = criarNotas({ db, motor: api, sefin: sefin || new SefinSimulada(db) });
   return api;
 }

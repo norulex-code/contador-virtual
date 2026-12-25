@@ -78,7 +78,7 @@ export function criarNotas({ db, motor, sefin }) {
     }
     db.tx(() => {
       gravar(n, { estado: 'emitida', chave, xml, numero_nfse: lerNfse(xml, chave)?.numero || null, erro: null, emitida_em: agoraISO() }); const d = n.dados;
-      motor.gravarDocumento(c, { tipo: 'NFSE', chave, comp: n.comp, numero: val(xml, 'nNFSe'), data: n.data, tomador: d.tomador?.nome, descricao: d.descricao.slice(0, 300), valor: n.valor, anexo: c.regime === 'SIMPLES' && ['I', 'II'].includes(c.config.anexo) ? 'III' : null, tratamentos: d.issRetido ? ['ISS_RETIDO'] : [] }, 'emitida aqui');
+      motor.gravarDocumento(c, { tipo: 'NFSE', chave, comp: n.comp, numero: val(xml, 'nNFSe'), data: n.data, tomador: d.tomador?.nome, tomador_doc: d.tomador?.doc, descricao: d.descricao.slice(0, 300), valor: n.valor, anexo: c.regime === 'SIMPLES' && ['I', 'II'].includes(c.config.anexo) ? 'III' : null, tratamentos: d.issRetido ? ['ISS_RETIDO'] : [] }, 'emitida aqui');
       db.evento(c.id, n.comp, 'nota', `Nota de serviço ${val(xml, 'nNFSe') || ''} emitida: ${reais(n.valor)}${d.tomador ? ` para ${d.tomador.nome}` : ''}`); db.auditar(n.quem, 'nota_emitida', c.id, { nota: n.id, chave });
     });
   }

@@ -6,6 +6,7 @@ export function abrirBanco(caminho = ':memory:') {
   const sql = new DatabaseSync(caminho);
   sql.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;' + (caminho === ':memory:' ? '' : 'PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;'));
   sql.exec(readFileSync(new URL('./esquema.sql', import.meta.url), 'utf8'));
+  if (!sql.prepare('PRAGMA table_info(documentos)').all().some((c) => c.name === 'tomador_doc')) sql.exec('ALTER TABLE documentos ADD COLUMN tomador_doc TEXT'); // bancos criados antes do resumo por cliente
   const cache = new Map();
   const st = (q) => { let s = cache.get(q); if (!s) cache.set(q, (s = sql.prepare(q))); return s; };
   let nivel = 0;

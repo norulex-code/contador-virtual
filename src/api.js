@@ -1,13 +1,14 @@
 // Regras de acesso e operações da API. Papéis: admin, contador, leitor (vê tudo, não altera) e cliente (só a própria empresa).
 import { ErroHttp, exigir } from './nucleo/erro.js';
 import { agoraISO, hoje, exigirComp, compAnterior, intervalo, somarMeses, ehComp } from './nucleo/datas.js';
-import { limparCnpj, cnpjValido } from './nucleo/documento.js';
+import { limparCnpj, cnpjValido, cpfValido } from './nucleo/documento.js';
 import { soma } from './nucleo/dinheiro.js';
 import { ANEXOS as TODOS_ANEXOS, TRATAMENTOS as TRAT } from './fiscal/simples.js';
 import { obrigacoesDoMes } from './fiscal/agenda.js';
 import { PRESUNCAO } from './fiscal/presumido.js';
 import { abrirPfx, cadeiaConfiavel } from './integracoes/certificado.js';
 import { emailValido } from './integracoes/smtp.js';
+import { resumoTomadores } from './automacao/tomadores.js';
 import { exigirXml, lerNfe, lerNfse, lerCancelamentoNfe, lerCancelamentoNfse } from './integracoes/xml.js';
 import { servicosEmitiveis } from './fiscal/servicos.js';
 import { pendenciaDoDono, RESOLVE_DONO } from './automacao/mensagens.js';
@@ -144,7 +145,7 @@ export function criarApi({ db, motor, contas, receita, status, consultar, raizes
     jaProcessar(c.id); return { ok: true };
   });
   r('POST', '/clientes/:id/xml', [...EQUIPE, 'cliente'], ({ u, p, b }) => {
-    const c = cliente(u, p.id), res = { importadas: 0, repetidas: 0, canceladas: 0, recusadas: [] }; exigir(Array.isArray(b.arquivos) && b.arquivos.length && b.arquivos.length <= 500, 'Envie de 1 a 500 arquivos XML');
+    const c = cliente(u, p.id), res = { importadas: 0, anteriores: 0, repetidas: 0, canceladas: 0, recusadas: [] }; exigir(Array.isArray(b.arquivos) && b.arquivos.length && b.arquivos.length <= 500, 'Envie de 1 a 500 arquivos XML');
     const comps = new Set();
     for (const a of b.arquivos) {
       const nome = String(a.nome || 'arquivo').slice(0, 80), nao = (m) => res.recusadas.push({ nome, motivo: m });
@@ -159,12 +160,23 @@ export function criarApi({ db, motor, contas, receita, status, consultar, raizes
           if (n.normal) docs.push({ ...d, valor: n.normal, anexo: ['I', 'II'].includes(c.config.anexo) ? null : 'I' }); if (n.st) docs.push({ ...d, chave: n.chave + '-ST', valor: n.st, anexo: ['I', 'II'].includes(c.config.anexo) ? c.config.anexo : 'I', tratamentos: ['ICMS_ST'] });
           if (!docs.length) { nao('sem itens de venda'); continue; }
         } else { const s = lerNfse(x); if (!s?.chave || !ehComp(s.comp)) { nao('formato não reconhecido'); continue; } if (s.emitente !== c.cnpj) { nao('emitida por outro CNPJ'); continue; } docs.push({ ...s, anexo: ['I', 'II'].includes(c.config.anexo) && c.regime === 'SIMPLES' ? 'III' : null, tratamentos: s.issRetido ? ['ISS_RETIDO'] : [] }); }
-        if (docs[0].comp < c.desde) { nao('anterior ao início do acompanhamento: informe no histórico'); continue; }
+        if (docs[0].comp < c.desde) { motor.gravarAnterior(c, { ...docs[0], chave: (n || docs[0]).chave, valor: docs.reduce((t, d) => t + d.valor, 0) }) ? res.anteriores++ : res.repetidas++; continue; }
         const g = docs.map((d) => motor.gravarDocumento(c, d, 'xml')); g.some(Boolean) ? (res.importadas++, comps.add(docs[0].comp)) : res.repetidas++;
       } catch (e) { nao(e.message); }
     }
     db.auditar(u.email, 'importar_xml', c.id, { ...res, recusadas: res.recusadas.length }); jaProcessar(c.id); return { ...res, competencias: [...comps].sort() };
   });
+
+  // ---------- resumo por cliente (tomador) ----------
+  r('GET', '/clientes/:id/tomadores', TODOS, ({ u, p, q }) => resumoTomadores(db, cliente(u, p.id), q.ano));
+  /** Nota antiga sem XML, digitada. Só antes do acompanhamento: daí em diante, a nota digitada mudaria o imposto. */
+  r('POST', '/clientes/:id/anteriores', GERE, ({ u, p, b }) => {
+    const c = gerir(u, p.id), doc = String(b.doc || '').toUpperCase().replace(/[^0-9A-Z]/g, ''), numero = texto(b.numero, 'Número', 20).trim(), nome = texto(b.nome, 'Nome do cliente', 150).trim();
+    exigir(dataOk(b.data), 'Data inválida'); const comp = b.data.slice(0, 7); exigir(comp < c.desde, `Notas a partir de ${c.desde.split('-').reverse().join('/')} entram pelo XML`); exigir(!doc || cnpjValido(doc) || cpfValido(doc), 'CNPJ ou CPF do cliente inválido'); cent(b.valor); exigir(b.valor > 0, 'Informe o valor da nota');
+    exigir(!db.um('SELECT 1 FROM notas_anteriores WHERE cliente_id = ? AND numero = ? AND substr(comp, 1, 4) = ? AND cancelado = 0', c.id, numero, comp.slice(0, 4)), `A nota ${numero} de ${comp.slice(0, 4)} já está no resumo`, 409);
+    db.tx(() => { motor.gravarAnterior(c, { chave: `manual:${aleatorio()}`, comp, numero, data: b.data, tomador: nome, tomador_doc: doc || null, descricao: String(b.descricao || '').slice(0, 300), valor: b.valor }, true); db.auditar(u.email, 'incluir_nota_anterior', c.id, { numero, comp, valor: b.valor }); }); return { ok: true };
+  });
+  r('DELETE', '/clientes/:id/anteriores/:nid', GERE, ({ u, p }) => { const c = gerir(u, p.id), n = db.um('SELECT * FROM notas_anteriores WHERE id = ? AND cliente_id = ? AND manual = 1', Number(p.nid), c.id); exigir(n, 'Nota não encontrada', 404); db.tx(() => { db.rodar('DELETE FROM notas_anteriores WHERE id = ?', n.id); db.auditar(u.email, 'retirar_nota_anterior', c.id, { numero: n.numero, comp: n.comp, valor: n.valor }); }); return { ok: true }; });
 
   // ---------- notas de serviço ----------
   const EMITE = [...EQUIPE, 'cliente'], nota = (u, id) => { const n = motor.notas.nota(Number(id)); exigir(n, 'Nota não encontrada', 404); return { n, c: cliente(u, n.cliente_id) }; };

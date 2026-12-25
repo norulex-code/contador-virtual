@@ -47,6 +47,10 @@ O dono da empresa, no portal, ou a equipe emite e cancela a nota. A nota vai ass
 - O PDF é um resumo. O DANFSe oficial é baixado no portal nacional com a chave de acesso.
 - Não atende: Lucro Presumido e Real, obras e eventos (exigem dados próprios), exportação de serviço, substituição de nota e **notas com data a partir de 01/2027**, bloqueadas em produção até a publicação do esquema com CBS e IBS do Simples.
 
+### Notas por cliente
+
+A aba **Por cliente** da ficha soma as notas emitidas por tomador e por mês, pelo CNPJ ou CPF. É o valor bruto das notas, não o recebido. Notas anteriores ao início do acompanhamento entram só nesse resumo, pelo XML ou digitadas, e nunca no cálculo do imposto. O próprio escritório também se cadastra como empresa: as notas de honorários são o faturamento dele.
+
 ### De onde vem o faturamento
 
 O CNPJ sozinho não revela quanto a empresa vendeu. As fontes são:

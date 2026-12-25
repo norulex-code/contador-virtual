@@ -24,9 +24,12 @@ CREATE TABLE IF NOT EXISTS tokens_api (id_hash TEXT PRIMARY KEY, cliente_id INTE
 
 CREATE TABLE IF NOT EXISTS documentos (
   id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE, comp TEXT NOT NULL, tipo TEXT NOT NULL, chave TEXT NOT NULL,
-  numero TEXT, data TEXT, tomador TEXT, descricao TEXT, valor INTEGER NOT NULL, anexo TEXT, mercado TEXT NOT NULL DEFAULT 'interno', tratamentos TEXT NOT NULL DEFAULT '[]',
+  numero TEXT, data TEXT, tomador TEXT, tomador_doc TEXT, descricao TEXT, valor INTEGER NOT NULL, anexo TEXT, mercado TEXT NOT NULL DEFAULT 'interno', tratamentos TEXT NOT NULL DEFAULT '[]',
   cancelado INTEGER NOT NULL DEFAULT 0, origem TEXT NOT NULL, criado_em TEXT NOT NULL, UNIQUE (cliente_id, chave));
 CREATE INDEX IF NOT EXISTS ix_doc ON documentos (cliente_id, comp);
+-- Notas de antes do início do acompanhamento: só para o resumo por cliente. Nunca entram no cálculo do imposto.
+CREATE TABLE IF NOT EXISTS notas_anteriores (id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE, comp TEXT NOT NULL, chave TEXT NOT NULL, numero TEXT, data TEXT,
+  tomador TEXT, tomador_doc TEXT, descricao TEXT, valor INTEGER NOT NULL, cancelado INTEGER NOT NULL DEFAULT 0, manual INTEGER NOT NULL DEFAULT 0, criado_em TEXT NOT NULL, UNIQUE (cliente_id, chave));
 CREATE TABLE IF NOT EXISTS competencias (cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE, comp TEXT NOT NULL,
   interno INTEGER, externo INTEGER, folha INTEGER, confirmada INTEGER NOT NULL DEFAULT 0, confirmada_por TEXT, confirmada_em TEXT, PRIMARY KEY (cliente_id, comp));
 CREATE TABLE IF NOT EXISTS lancamentos (id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE, comp TEXT NOT NULL,
