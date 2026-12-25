@@ -193,6 +193,12 @@ export function criarApi({ db, motor, contas, receita, status, consultar, raizes
   r('GET', '/clientes/:id/notas', TODOS, ({ u, p }) => motor.notas.listar(cliente(u, p.id)));
   r('POST', '/clientes/:id/notas', EMITE, ({ u, p, b }) => motor.notas.emitir(cliente(u, p.id), b, u.email));
   r('GET', '/clientes/:id/tomador/:doc', EMITE, async ({ u, p }) => { cliente(u, p.id); const d = limparCnpj(p.doc); exigir(cnpjValido(d), 'CNPJ inválido'); const k = await consultar(d); return { doc: d, nome: k.razao, municipio: k.municipio, uf: k.uf, endereco: k.endereco || null }; });
+  r('GET', '/clientes/:id/mensais', TODOS, ({ u, p, q }) => motor.mensais.listar(cliente(u, p.id), exigirComp(q.comp || hoje().slice(0, 7))));
+  const aposMensal = (c, x) => { motor.mensais.avisar(c); return x; };
+  r('POST', '/clientes/:id/mensais', EMITE, ({ u, p, b }) => { const c = cliente(u, p.id); return aposMensal(c, motor.mensais.salvar(c, b, u.email)); });
+  r('PATCH', '/clientes/:id/mensais/:mid', EMITE, ({ u, p, b }) => { const c = cliente(u, p.id); exigir(Object.keys(b).every((k) => ['valor', 'descricao', 'dia', 'email', 'issRetido', 'aliquota'].includes(k)), 'Este dado não pode ser alterado'); return aposMensal(c, motor.mensais.salvar(c, b, u.email, Number(p.mid))); });
+  r('DELETE', '/clientes/:id/mensais/:mid', EMITE, ({ u, p }) => motor.mensais.encerrar(cliente(u, p.id), p.mid, u.email));
+  r('POST', '/clientes/:id/mensais/emitir', EMITE, ({ u, p, b }) => { exigirComp(b.comp); return motor.mensais.emitir(cliente(u, p.id), b, u.email); });
   r('POST', '/notas/:id/cancelar', EMITE, ({ u, p, b }) => { const { n, c } = nota(u, p.id); return motor.notas.cancelar(c, n, b, u.email); });
   r('POST', '/notas/:id/verificar', EMITE, async ({ u, p }) => { const { n, c } = nota(u, p.id); await motor.notas.resolver(c.id); return motor.notas.resumo(motor.notas.nota(n.id)); });
   r('GET', '/notas/:id/pdf', TODOS, ({ u, p }) => { const { n, c } = nota(u, p.id); return { arquivo: { nome: `NFSe_${n.numero_nfse}_${c.cnpj}.pdf`, mime: 'application/pdf', conteudo: motor.notas.pdf(c, n) } }; });

@@ -57,3 +57,6 @@ CREATE TABLE IF NOT EXISTS notas (id INTEGER PRIMARY KEY, cliente_id INTEGER NOT
   estado TEXT NOT NULL CHECK (estado IN ('enviando','incerta','emitida','recusada','cancelando','cancelada')), comp TEXT NOT NULL, data TEXT NOT NULL, valor INTEGER NOT NULL, dados TEXT NOT NULL, dps TEXT NOT NULL,
   chave TEXT, numero_nfse TEXT, xml TEXT, erro TEXT, cancelamento TEXT, quem TEXT NOT NULL, criada_em TEXT NOT NULL, tentada_em TEXT NOT NULL, emitida_em TEXT, cancelada_em TEXT, UNIQUE (cliente_id, pedido), UNIQUE (cliente_id, serie, numero));
 CREATE INDEX IF NOT EXISTS ix_nota ON notas (cliente_id, id);
+-- Clientes que recebem a mesma nota todo mês. `dados` guarda o corpo da nota, com {mes} e {ano} na descrição.
+CREATE TABLE IF NOT EXISTS notas_mensais (id INTEGER PRIMARY KEY, cliente_id INTEGER NOT NULL REFERENCES clientes(id) ON DELETE CASCADE, doc TEXT NOT NULL, valor INTEGER NOT NULL, dia INTEGER, dados TEXT NOT NULL,
+  desde TEXT NOT NULL, ate TEXT, criado_em TEXT NOT NULL);

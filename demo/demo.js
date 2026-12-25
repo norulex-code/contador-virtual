@@ -36,7 +36,9 @@ await nota(4, 1, { tomador: T(1, 'CAFÉ DA PRAÇA LTDA') }); const cn = await no
 db.rodar("UPDATE clientes SET config = json_set(config, '$.autonomo', json('true')) WHERE id IN (2, 4)"); await motor.ciclo(); // empresas em que o dono confere e autoriza
 if (process.env.DEMO_UNICA) { // uma empresa só: um escritório de advocacia fictício
   db.rodar('UPDATE clientes SET ativo = 0'); const id = await motor.cadastrar({ cnpj: comDigitos('991234560001') }, 'demo'); db.rodar("UPDATE clientes SET razao = 'ADVOCACIA EXEMPLO', cnae = '6911701', desde = '2026-11', config = json_set(config, '$.anexo', 'IV', '$.tratamentos', json('[]')) WHERE id = ?", id);
-  db.rodar("INSERT INTO pessoas (cliente_id, nome, tipo, salario, desde) VALUES (?, 'Sócia fictícia', 'PROLABORE', 300000, '2026-11')", id); await motor.cicloCliente(id);
+  db.rodar("INSERT INTO pessoas (cliente_id, nome, tipo, salario, desde) VALUES (?, 'Sócia fictícia', 'PROLABORE', 300000, '2026-11')", id);
+  for (const [n, nome, valor, x] of [[11, 'INTERNET EXEMPLO LTDA', 3000_00], [12, 'POSTO FICTÍCIO LTDA', 2400_00, { dia: 10, descricao: 'Honorários advocatícios {mes}/{ano}. Vencimento em {vencimento}' }], [13, 'COOPERATIVA DE EXEMPLO', 1500_00, { issRetido: true, aliquota: 5 }]]) motor.mensais.salvar(motor.dados.cliente(id), { valor, servico: '171401', descricao: 'Honorários advocatícios {mes}/{ano}', tomador: { ...T(n, nome), endereco: { municipio: '3106200', cep: '30130010', logradouro: 'RUA FICTÍCIA', numero: '10', bairro: 'CENTRO' } }, ...x }, 'demo');
+  await motor.cicloCliente(id);
 }
 app.contas.criar({ email: 'cliente@demo.test', papel: 'cliente' }, 'demo'); db.rodar('INSERT INTO acessos_portal SELECT u.id, c.id FROM usuarios u, clientes c WHERE u.papel = ? AND c.id IN (1, 2, 4)', 'cliente');
 const entrar = (email, sub) => { const id = app.contas.resolver({ sub, email, emailVerificado: true, nome: 'Demonstração' }); return app.contas.abrirSessao(id, sub); };

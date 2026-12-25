@@ -14,6 +14,10 @@ Abra `http://localhost:8099/demo/equipe` (escritório), `/demo/cliente` (portal)
 
 Quando há apenas uma empresa ativa, a equipe abre direto nas telas dela (Início, Notas, Honorários, Impostos, Pró-labore, Agenda e Configurações). Com duas ou mais, volta a lista de clientes.
 
+## Notas mensais
+
+Em Notas, cadastre quem paga todo mês o mesmo valor. No começo do mês a plataforma prepara a lista, avisa por e-mail e espera: uma pessoa confere e autoriza o lote. O mês, o ano e o vencimento da descrição são preenchidos por `{mes}`, `{ano}` e `{vencimento}`. Quando já existe nota do mesmo cliente no mês, ela não é repetida sem confirmação.
+
 ## O que é automático e o que não é
 
 | | Automático | Você faz |

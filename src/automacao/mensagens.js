@@ -19,6 +19,8 @@ export const emailSemGuia = (c, comp) => ({ assunto: `Declaração de ${compBR(c
 
 export const emailAutorizar = (c, comp, total) => ({ assunto: `Autorize a declaração de ${compBR(comp)}: ${reais(total)}`, texto: `Olá,\n\nO cálculo de ${compBR(comp)} da ${c.razao} está pronto: ${reais(total)}.\n\nEntre no portal, confira o resumo e autorize o envio. A declaração só segue e a guia só é gerada depois da sua autorização.` });
 
+export const emailMensais = (c, comp, n, total) => ({ assunto: `Notas de ${compBR(comp)} prontas para conferir: ${reais(total)}`, texto: `Olá,\n\n${n === 1 ? 'A nota mensal' : `As ${n} notas mensais`} da ${c.razao} de ${compBR(comp)} ${n === 1 ? 'está pronta' : 'estão prontas'}, no total de ${reais(total)}.\n\nEntre no sistema, abra Notas, confira a lista e autorize. Nenhuma nota é emitida sem a sua autorização.` });
+
 /** Texto da pendência para o dono da empresa, no modo autônomo. `acao` diz qual formulário a tela abre. */
 const DONO = {
   CLASSIFICACAO: ['enquadramento', 'Confirme o que a empresa faz', 'A atividade define a tabela de imposto do Simples. Sugerimos uma pelo cadastro da Receita. Uma escolha errada muda o valor do imposto: na dúvida, consulte um contador.'],
@@ -27,7 +29,7 @@ const DONO = {
   APROVACAO: ['autorizar'], ACESSO: ['certificado', 'A Receita não aceitou o acesso', 'Envie o certificado digital da empresa de novo e confira se ele está válido.'], CERTIFICADO: ['certificado', null, 'Sem o certificado válido, a plataforma não declara nem emite notas pela empresa.'],
   EMAIL: ['ajustes', 'Informe o e-mail que recebe as guias', 'As guias e os avisos saem para esse endereço.'], CADASTRO: ['ajustes'], RECEITA: ['tentar'], MENSAGEM: ['resolver'], SITUACAO: ['reabrir', 'As notas mudaram depois da declaração', 'Uma nota foi incluída ou cancelada depois da entrega. Se isso muda o faturamento do mês, abra uma declaração corrigida.'],
   PGDASD_2027: ['resolver', 'Declare este mês no portal do Simples Nacional'], INADIMPLENTE: ['guia', null, 'Pague e marque como paga na lista de guias. Se passou do prazo, gere a guia atualizada no portal do Simples Nacional.'], MINIMO: ['resolver'],
-  SUBLIMITE: ['contador'], EXCLUIDA: ['contador'], LIMITE: ['contador'], DCTFWEB: ['contador', 'Feche a folha no eSocial'],
+  NOTAS_MES: ['notas'], SUBLIMITE: ['contador'], EXCLUIDA: ['contador'], LIMITE: ['contador'], DCTFWEB: ['contador', 'Feche a folha no eSocial'],
 };
 export const RESOLVE_DONO = Object.keys(DONO).filter((k) => ['resolver', 'reabrir'].includes(DONO[k][0]));
 export function pendenciaDoDono(e) {

@@ -40,13 +40,15 @@ export function criarNotas({ db, motor, sefin }) {
     for (const a of db.todos('SELECT resultado FROM apuracoes WHERE cliente_id = ? AND resultado IS NOT NULL ORDER BY comp DESC LIMIT 6', c.id)) { const r = JSON.parse(a.resultado); if (r.regime === 'SIMPLES' && r.receita > 0 && r.total > 0) return Math.min(99.99, Math.round((r.total / r.receita) * 1e4) / 100); }
     const a = ['III', 'IV', 'V'].includes(c.config.anexo) ? c.config.anexo : 'III'; return tabela(hoje().slice(0, 7)).anexos[ANEXOS.includes(a) ? a : 'III'][0].aliquota;
   }
-  function conferir(c, b) {
-    const m = impedimento(c); exigir(!m, m, 409);
-    exigir(typeof b.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(b.data) && new Date(b.data + 'T00:00:00Z').toJSON()?.slice(0, 10) === b.data, 'Data do serviço inválida'); exigir(b.data <= hoje(), 'A data do serviço não pode ser futura');
-    const comp = b.data.slice(0, 7); exigir(comp >= c.desde, `Use uma data a partir de ${compBR(c.desde)}, quando o acompanhamento começou`);
+  function conferirData(c, data) {
+    exigir(typeof data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data) && new Date(data + 'T00:00:00Z').toJSON()?.slice(0, 10) === data, 'Data do serviço inválida'); exigir(data <= hoje(), 'A data do serviço não pode ser futura');
+    const comp = data.slice(0, 7); exigir(comp >= c.desde, `Use uma data a partir de ${compBR(c.desde)}, quando o acompanhamento começou`);
     // O grupo de CBS e IBS do Simples passa a ser exigido em 2027 e o esquema oficial dele ainda não foi publicado.
     exigir(!real || comp < '2027-01', 'As notas de 2027 mudam de formato (CBS e IBS) e esta versão ainda não o atende. Emita no portal nacional da NFS-e e importe o XML.', 409);
     if (c.regime === 'SIMPLES') { const a = db.um('SELECT estado FROM apuracoes WHERE cliente_id = ? AND comp = ?', c.id, comp); exigir(!motor.dados.mes(c.id, comp)?.confirmada && !['transmitindo', 'incerta', 'transmitida', 'concluida'].includes(a?.estado), `O faturamento de ${compBR(comp)} já foi fechado. Use a data de hoje ou peça a reabertura do mês.`, 409); }
+  }
+  function conferir(c, b) { const m = impedimento(c); exigir(!m, m, 409); conferirData(c, b.data); return conferirCorpo(c, b); }
+  function conferirCorpo(c, b) {
     const s = servico(b.servico); exigir(s, 'Escolha o serviço na lista nacional'); exigir(!s.grupo && s.codigo !== '990101', 'Este serviço exige dados de obra ou de evento, que a plataforma ainda não preenche. Emita no portal nacional da NFS-e e importe o XML.');
     const descricao = limpo(b.descricao, 2001); exigir(typeof b.descricao === 'string' && descricao.length >= 3 && descricao.length <= 2000, 'Descreva o serviço (de 3 a 2.000 letras)');
     exigir(Number.isSafeInteger(b.valor) && b.valor > 0 && b.valor <= 1e11, 'Informe o valor do serviço');
@@ -158,5 +160,5 @@ export function criarNotas({ db, motor, sefin }) {
     if (d.issRetido) { const r = Math.round((n.valor * Math.round(d.aliquota * 100)) / 1e4); p.linha(`ISS retido pelo cliente (${d.aliquota.toLocaleString('pt-BR')}%)`, reais(r)).linha('Valor a receber', reais(n.valor - r), { b: true }); }
     return p.espaco().texto(sefin.simulada ? 'Simulação: esta nota não existe no sistema nacional.' : 'Documento de apoio. Confira a autenticidade e baixe o DANFSe oficial em www.nfse.gov.br/ConsultaPublica com a chave de acesso.', { t: 8, cor: '0.4 0.45 0.5' }).fim();
   }
-  return { emitir, cancelar, resolver, listar, pdf, nota: lerNota, resumo, impedimento };
+  return { emitir, cancelar, resolver, listar, pdf, nota: lerNota, resumo, impedimento, conferirData, conferirCorpo };
 }
