@@ -18,9 +18,9 @@ export function vencimento(tipo, comp) {
 /** Obrigações cujo prazo cai no mês `mes`. auto = feita pela plataforma. */
 export function obrigacoesDoMes(cliente, mes) {
   const ant = somarMeses(mes, -1), m = mes.slice(5), r = cliente.regime, folha = cliente.temFolha, o = [];
-  const p = (nome, prazo, auto, ref) => o.push({ nome, prazo, auto: !!auto, ref });
+  const p = (nome, prazo, auto, ref, guia) => o.push({ nome, prazo, auto: !!auto, ref, guia });
   if (r === 'MEI') { p('DAS-MEI', vencimento('DAS_MEI', ant), true, ant); if (m === '05') p('DASN-SIMEI (declaração anual)', utilAnterior(mes + '-31'), false, 'ano anterior'); }
-  if (r === 'SIMPLES') { p('PGDAS-D e DAS', vencimento('DAS', ant), true, ant); if (m === '03') p('DEFIS', utilAnterior(mes + '-31'), false, 'ano anterior'); }
+  if (r === 'SIMPLES') { p('Declaração e guia do Simples (PGDAS-D e DAS)', vencimento('DAS', ant), true, ant); if (m === '03') p('Declaração anual do Simples (DEFIS)', utilAnterior(mes + '-31'), false, 'ano anterior'); }
   if (r === 'PRESUMIDO' || r === 'REAL') {
     if (ant < '2027-01') { p('DARF PIS e Cofins', vencimento('PIS', ant), true, ant); p('EFD-Contribuições', diaUtil(mes, 10), false, somarMeses(mes, -2)); }
     else p('CBS e IBS (saldo estimado)', vencimento('CBS', ant), false, ant);
@@ -29,7 +29,7 @@ export function obrigacoesDoMes(cliente, mes) {
     if (m === '06') p('ECD', ultimoUtil(mes), false, 'ano anterior');
     if (m === '07') p('ECF', ultimoUtil(mes), false, 'ano anterior');
   }
-  if (folha) { p('eSocial: fechamento da folha', utilAnterior(dia(mes, 15)), false, ant); p('Guia de INSS e IRRF (DCTFWeb)', vencimento('DCTFWEB', ant), true, ant); p('FGTS Digital', vencimento('FGTS', ant), false, ant); }
+  if (folha) { p('eSocial: fechamento da folha', utilAnterior(dia(mes, 15)), false, ant); p('Guia de INSS e IRRF (DCTFWeb)', vencimento('DCTFWEB', ant), true, ant, 'INSS'); if (cliente.temEmpregado) p('FGTS Digital', vencimento('FGTS', ant), false, ant); } // sócio com pró-labore não tem FGTS
   return o.sort((a, b) => a.prazo.localeCompare(b.prazo));
 }
 export const CODIGO_DARF = { PRESUMIDO: { PIS: '8109', COFINS: '2172', IRPJ: '2089', CSLL: '2372' }, REAL: { PIS: '6912', COFINS: '5856', IRPJ: '0220', CSLL: '6012' } };

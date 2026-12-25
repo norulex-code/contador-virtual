@@ -75,5 +75,5 @@ export function criarDados(db) {
   const folhas12 = (c, comp) => janela(comp, c.inicio_atividade).map((m) => ({ comp: m, valor: fechado(c, m)?.folha ?? 0 }));
   /** Meses anteriores que ainda precisam ser informados para apurar `comp`. */
   function mesesFaltando(c, comp) { return c.regime === 'SIMPLES' && c.inicio_atividade ? mesesNecessarios(comp, c.inicio_atividade).filter((m) => { const f = fechado(c, m); return !f || (c.config.anexo === 'FATOR_R' && f.folha == null); }) : []; }
-  return { cliente, mes, documentos, folha, fechado, historico, calcular, folhas12, mesesFaltando, temFolha: (c) => pessoas(c, hoje().slice(0, 7)).length > 0 };
+  return { cliente, mes, documentos, folha, fechado, historico, calcular, folhas12, mesesFaltando, temFolha: (c, m = hoje().slice(0, 7)) => pessoas(c, m).length > 0, temEmpregado: (c, m = hoje().slice(0, 7)) => pessoas(c, m).some((p) => p.tipo === 'EMPREGADO') };
 }

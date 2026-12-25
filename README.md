@@ -10,7 +10,9 @@ Node 22.13 ou mais novo e `openssl`. Nenhuma dependência de npm.
 node demo/demo.js
 ```
 
-Abra `http://localhost:8099/demo/equipe` (escritório), `/demo/cliente` (portal) ou `/demo/novo` (dono que ainda vai cadastrar a empresa). São empresas fictícias em um banco em memória; nada sai do computador.
+Abra `http://localhost:8099/demo/equipe` (escritório), `/demo/cliente` (portal) ou `/demo/novo` (dono que ainda vai cadastrar a empresa). São empresas fictícias em um banco em memória; nada sai do computador. Com `DEMO_UNICA=1`, a demonstração mostra as telas de uma empresa só.
+
+Quando há apenas uma empresa ativa, a equipe abre direto nas telas dela (Início, Notas, Honorários, Impostos, Pró-labore, Agenda e Configurações). Com duas ou mais, volta a lista de clientes.
 
 ## O que é automático e o que não é
 

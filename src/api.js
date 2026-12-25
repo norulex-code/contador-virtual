@@ -38,7 +38,9 @@ export function criarApi({ db, motor, contas, receita, status, consultar, raizes
   const abertoTri = (c, comp) => { exigirComp(comp); const m = Number(c.desde.slice(5)), ini = somarMeses(c.desde, -((m - 1) % 3)); if (comp >= ini && comp < c.desde) return; aberto(c, comp); };
 
   // ---------- visão geral ----------
-  r('GET', '/eu', TODOS, ({ u }) => ({ ...u, simulado: motor.simulado, escritorio: motor.escritorio, hoje: hoje(), clientes: u.papel === 'cliente' ? db.todos('SELECT c.id, c.razao FROM clientes c JOIN acessos_portal a ON a.cliente_id = c.id WHERE a.usuario_id = ? AND c.ativo = 1', u.id) : undefined }));
+  /** Com uma só empresa ativa, a equipe vê as telas dela direto, sem lista de clientes. */
+  const unica = () => { const l = db.todos('SELECT id, cnae FROM clientes WHERE ativo = 1 LIMIT 2'); return l.length === 1 ? l[0] : null; };
+  r('GET', '/eu', TODOS, ({ u }) => ({ ...u, unica: u.papel === 'cliente' ? null : unica(), simulado: motor.simulado, escritorio: motor.escritorio, hoje: hoje(), clientes: u.papel === 'cliente' ? db.todos('SELECT c.id, c.razao FROM clientes c JOIN acessos_portal a ON a.cliente_id = c.id WHERE a.usuario_id = ? AND c.ativo = 1', u.id) : undefined }));
   r('GET', '/painel', VER, () => {
     const comp = compAnterior(), g = db.todos("SELECT g.*, c.razao FROM guias g JOIN clientes c ON c.id = g.cliente_id WHERE g.estado <> 'substituida' AND c.ativo = 1");
     const est = Object.fromEntries(db.todos('SELECT COALESCE(a.estado, \'aberta\') e, COUNT(*) n FROM clientes c LEFT JOIN apuracoes a ON a.cliente_id = c.id AND a.comp = ? WHERE c.ativo = 1 AND c.desde <= ? GROUP BY 1', comp, comp).map((x) => [x.e, x.n]));
@@ -50,7 +52,14 @@ export function criarApi({ db, motor, contas, receita, status, consultar, raizes
   r('GET', '/excecoes', VER, () => db.todos(`SELECT e.*, c.razao, c.cnpj, a.total, a.total_oficial FROM excecoes e JOIN clientes c ON c.id = e.cliente_id LEFT JOIN apuracoes a ON a.cliente_id = e.cliente_id AND a.comp = e.comp WHERE e.resolvida_em IS NULL AND c.ativo = 1 ORDER BY e.aprovavel DESC, CASE e.gravidade WHEN 'alta' THEN 0 WHEN 'media' THEN 1 ELSE 2 END, e.id`));
   r('POST', '/excecoes/:id/resolver', GERE, ({ u, p }) => { const e = db.um('SELECT * FROM excecoes WHERE id = ? AND resolvida_em IS NULL', Number(p.id)); exigir(e, 'Pendência não encontrada', 404); gerir(u, e.cliente_id); exigir(u.papel !== 'cliente' || RESOLVE_DONO.includes(e.codigo), 'Esta pendência se resolve com os dados pedidos', 403); exigir(!e.aprovavel, 'Use a aprovação da apuração'); motor.fechar({ id: e.cliente_id }, e.comp, e.codigo, u.email); db.auditar(u.email, 'resolver_pendencia', e.cliente_id, { codigo: e.codigo, comp: e.comp }); return { ok: true }; });
   r('GET', '/guias', TODOS, ({ u, q }) => db.todos(`SELECT g.id, g.cliente_id, g.comp, g.tipo, g.descricao, g.valor, g.multa, g.juros, g.vencimento, g.pagar_ate, g.linha, g.origem, g.estado, g.arquivo_id, g.enviada_em, g.paga_em, c.razao FROM guias g JOIN clientes c ON c.id = g.cliente_id WHERE g.estado <> 'substituida' AND (? <> 'cliente' OR c.id IN (SELECT cliente_id FROM acessos_portal WHERE usuario_id = ?)) AND (? = '' OR g.comp = ?) ORDER BY g.vencimento DESC, g.id DESC LIMIT 1000`, u.papel, u.id, q.comp || '', q.comp || ''));
-  r('GET', '/agenda', VER, ({ q }) => { const mes = exigirComp(q.mes || hoje().slice(0, 7)); return db.todos('SELECT id FROM clientes WHERE ativo = 1').flatMap(({ id }) => { const c = dados.cliente(id); return obrigacoesDoMes({ ...c, temFolha: dados.temFolha(c) }, mes).filter((o) => !ehComp(o.ref) || o.ref >= c.inicio_atividade?.slice(0, 7)).map((o) => ({ ...o, cliente_id: id, razao: c.razao, feito: o.auto && ehComp(o.ref) && o.ref >= c.desde ? !!db.um("SELECT 1 FROM apuracoes WHERE cliente_id = ? AND comp = ? AND estado = 'concluida'", id, o.ref) : null })); }).sort((a, b) => a.prazo.localeCompare(b.prazo)); });
+  /** `feito`: true ou false para o que a plataforma faz; null para o que é feito fora dela ou anterior ao acompanhamento. */
+  r('GET', '/agenda', VER, ({ q }) => {
+    const mes = exigirComp(q.mes || hoje().slice(0, 7)), ref = somarMeses(mes, -1);
+    return db.todos('SELECT id FROM clientes WHERE ativo = 1').flatMap(({ id }) => {
+      const c = dados.cliente(id), pronto = (o) => !!(o.guia ? db.um("SELECT 1 FROM guias WHERE cliente_id = ? AND comp = ? AND tipo = ? AND estado <> 'substituida'", id, o.ref, o.guia) : db.um("SELECT 1 FROM apuracoes WHERE cliente_id = ? AND comp = ? AND estado = 'concluida'", id, o.ref));
+      return obrigacoesDoMes({ ...c, temFolha: dados.temFolha(c, ref), temEmpregado: dados.temEmpregado(c, ref) }, mes).filter((o) => !ehComp(o.ref) || o.ref >= c.inicio_atividade?.slice(0, 7)).map((o) => ({ ...o, cliente_id: id, razao: c.razao, feito: o.auto && ehComp(o.ref) && o.ref >= c.desde ? pronto(o) : null }));
+    }).sort((a, b) => a.prazo.localeCompare(b.prazo));
+  });
   r('POST', '/ciclo', EQUIPE, ({ u }) => { db.auditar(u.email, 'executar_ciclo'); emSegundoPlano(motor.ciclo()); return { ok: true }; });
   r('GET', '/integracoes', VER, () => ({ ...status(), ciclo: db.config('ultimo_ciclo'), fila: db.um("SELECT COUNT(*) n FROM envios WHERE estado = 'pendente'").n, falhas: db.um("SELECT COUNT(*) n FROM envios WHERE estado = 'falhou'").n }));
 

@@ -73,7 +73,7 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
   }
   function motivosDeRevisao(c, comp, r, a) {
     const m = [];
-    if (!c.primeira_ok) m.push('É a primeira apuração deste cliente na plataforma.');
+    if (!c.primeira_ok) m.push('É a primeira apuração desta empresa na plataforma.');
     if (c.modo === 'revisao') m.push('O cliente está no modo com revisão.');
     if (c.regime === 'REAL') m.push('Lucro Real sempre passa por conferência da escrituração.');
     if (a.retificar) m.push('Esta declaração retifica a anterior.');
