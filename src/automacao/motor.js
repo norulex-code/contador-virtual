@@ -7,7 +7,7 @@ import { exigir, ErroHttp } from '../nucleo/erro.js';
 import { limparCnpj, cnpjValido } from '../nucleo/documento.js';
 import { criarDados } from './dados.js';
 import * as msg from './mensagens.js';
-import { sugerirPorCnae } from '../fiscal/cnae.js';
+import { sugerirPorCnae, enquadramentoCerto } from '../fiscal/cnae.js';
 import { regimeDoCadastro } from '../integracoes/cadastro.js';
 import { vencimento, CODIGO_DARF } from '../fiscal/agenda.js';
 import { ULTIMO_PA_PGDASD } from '../integracoes/receita.js';
@@ -180,6 +180,7 @@ export function criarMotor({ db, receita, cofre, enviarEmail = null, baixarNfse 
       if (a.estado === 'concluida') return a.estado;
       if (c.regime === 'INDEFINIDO') { parar('REGIME', 'Escolher o regime tributário', 'O cadastro público não informa se a empresa é do Lucro Presumido ou do Lucro Real. Escolha o regime na ficha do cliente.', { gravidade: 'alta' }); return a.estado; }
       if (!c.inicio_atividade) { parar('CADASTRO', 'Informar o início de atividade', 'A data de início define os limites e a receita acumulada.', { gravidade: 'alta' }); return a.estado; }
+      if (!c.classificacao_ok && enquadramentoCerto(c)) { db.tx(() => { db.rodar('UPDATE clientes SET classificacao_ok = 1 WHERE id = ?', id); db.auditar('sistema', 'enquadrar_automatico', id, { cnae: c.cnae, anexo: 'IV' }); db.evento(id, null, 'cadastro', 'Enquadramento automático: advocacia no Simples, Anexo IV'); }); c.classificacao_ok = 1; }
       if (c.regime !== 'MEI' && !c.classificacao_ok && !['transmitindo', 'incerta', 'transmitida'].includes(a.estado)) { parar('CLASSIFICACAO', 'Confirmar o enquadramento da atividade', `Sugestão pelo CNAE ${c.cnae}: ${c.regime === 'SIMPLES' ? `Anexo ${c.config.anexo === 'FATOR_R' ? 'III ou V, pelo Fator R' : c.config.anexo}` : `presunção de ${c.config.presuncao}`}. ${c.config.nota || ''}`, { gravidade: 'alta' }); return a.estado; }
       if (c.regime !== 'MEI' && !receitaConfirmada(c, comp)) {
         parar('FATURAMENTO', `Aguardando o faturamento de ${compBR(comp)}`, 'O cliente recebeu o pedido de confirmação por e-mail. Você também pode importar as notas ou confirmar na ficha.');

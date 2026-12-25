@@ -26,7 +26,7 @@ Abra `http://localhost:8099/demo/equipe` (escritório), `/demo/cliente` (portal)
 
 Guias feitas em outros portais podem ser registradas na ficha do cliente e seguem o mesmo envio e os mesmos lembretes.
 
-A plataforma para e pede sua decisão quando: é a primeira apuração do cliente; o enquadramento não foi confirmado; o faturamento foge muito da média; o cálculo da Receita difere do nosso em mais de R$ 0,05; falta histórico, folha ou acesso; o limite ou sublimite foi ultrapassado; ou é Lucro Real.
+A plataforma para e pede sua decisão quando: é a primeira apuração do cliente; o enquadramento não foi confirmado (na advocacia do Simples ele é automático: Anexo IV); o faturamento foge muito da média; o cálculo da Receita difere do nosso em mais de R$ 0,05; falta histórico, folha ou acesso; o limite ou sublimite foi ultrapassado; ou é Lucro Real.
 
 ### Modo autônomo (MEI e Simples Nacional)
 

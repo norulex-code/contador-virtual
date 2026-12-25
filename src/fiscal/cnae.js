@@ -1,7 +1,8 @@
-// Sugestão de enquadramento pelo CNAE. É só ponto de partida: o responsável técnico confirma antes da primeira declaração.
+// Sugestão de enquadramento pelo CNAE. É só ponto de partida: alguém confirma antes da primeira declaração, salvo em enquadramentoCerto.
 const R = (re, anexo, presuncao, nota, trat) => ({ re, anexo, presuncao, nota, trat });
 const REGRAS = [
-  R(/^(6911|6912)/, 'IV', 'SERVICOS', 'Advocacia'),
+  R(/^6911701/, 'IV', 'SERVICOS', 'Advocacia'),
+  R(/^691/, 'FATOR_R', 'SERVICOS', 'Atividade jurídica que não é advocacia: confirme o anexo'),
   R(/^692/, 'III', 'SERVICOS', 'Contabilidade: verificar ISS fixo'),
   R(/^(8111|8121|8122|8129|8011|8012|8130)/, 'IV', 'SERVICOS', 'Limpeza, conservação, vigilância e paisagismo'),
   R(/^4(1|2|3)/, 'IV', 'SERVICOS', 'Construção civil: verificar obra x serviço e fornecimento de material'),
@@ -17,6 +18,8 @@ const REGRAS = [
   R(/^(7[0-4]|66(?!2)|6(8[0-3])|75|829|85(?:92|93)|9313|86|749)/, 'FATOR_R', 'SERVICOS', 'Atividade intelectual, técnica ou de saúde'),
   R(/^(85|662|79|80|82|96|95|55|59|60|61|90|93|53|52)/, 'III', 'SERVICOS', 'Serviços do Anexo III'),
 ];
+/** Enquadramento que a lei fixa sem depender de mais nada, e por isso dispensa confirmação: advocacia no Simples é sempre Anexo IV (LC 123/2006, art. 18, § 5º-C, VII). */
+export const enquadramentoCerto = (c) => c.regime === 'SIMPLES' && String(c.cnae) === '6911701' && c.config.anexo === 'IV' && !(c.config.tratamentos || []).length;
 const COMERCIO_MEI = /^4[5-7]|^56|^1|^2|^3[0-2]/;
 export function sugerirPorCnae(cnae) {
   const c = String(cnae || '').replace(/\D/g, '').padStart(7, '0');
